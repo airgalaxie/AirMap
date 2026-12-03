@@ -105,6 +105,8 @@ public class DynmapPlugin extends JavaPlugin implements DynmapAPI {
 
     private long cur_tick;
     private long prev_tick;
+    private long lastTpsSampleNanos = 0L;
+    private static final long TPS_SAMPLE_INTERVAL_NANOS = 1_000_000_000L; /* 1 second */
 
     private HashMap<String, Integer> sortWeights = new HashMap<String, Integer>();
     /* Lookup cache */
@@ -820,9 +822,13 @@ public class DynmapPlugin extends JavaPlugin implements DynmapAPI {
 
         org.dynmap.bukkit.helper.MapChunkCache.processChunkSnapshots();
 
-        // Tick core
+        // Tick core - sample TPS at most once per interval instead of every tick
         if (core != null) {
-            core.serverTick(getServer().getTPS()[0]);
+            long now = System.nanoTime();
+            if (now - lastTpsSampleNanos >= TPS_SAMPLE_INTERVAL_NANOS) {
+                lastTpsSampleNanos = now;
+                core.serverTick(getServer().getTPS()[0]);
+            }
         }
     }
 
