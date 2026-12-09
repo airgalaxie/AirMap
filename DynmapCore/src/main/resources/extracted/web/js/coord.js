@@ -1,67 +1,53 @@
-componentconstructors['coord'] = function(dynmap, configuration) {
+import {Control} from './vendor/leaflet/src/Leaflet.js';
+import {element} from './dom.js';
 
-	var Coord = L.Control.extend({
-		valfield: $('<span/>'),
-		mcrfield: $('<span/>'),
-		chunkfield: $('<span/>'),
+export default class Coord extends Control {
+	#dynmap;
+	#configuration;
+	#value = element('span', {className: 'coord-control-value'});
+	#region = element('span', {className: 'coord-control-value'});
+	#chunk = element('span', {className: 'coord-control-value'});
 
-		onAdd: function(map) {
-			if(configuration.hidey) 
-				this._container = L.DomUtil.create('div', 'coord-control coord-control-noy');
-			else
-				this._container = L.DomUtil.create('div', 'coord-control');
-			this._map = map;
-			$('<span/>').addClass('coord-control-label').text((configuration.label || 'x,y,z') + ': ').appendTo(this._container);
-			$('<br/>').appendTo(this._container);
-			this.valfield.addClass('coord-control-value').text(configuration.hidey ? '---,---' : '---,---,---').appendTo(this._container);
-			if(configuration['show-mcr']) {
-				$('<br/>').appendTo(this._container);
-				this.mcrfield.addClass('coord-control-value').text('--------').appendTo(this._container);
-			}
-			if(configuration['show-chunk']) {
-				$('<br/>').appendTo(this._container);
-				this.chunkfield.addClass('coord-control-value').text('Chunk: ---,---').appendTo(this._container);
-			}
-			this._update();
-			return this.getContainer();
-		},
+	constructor(dynmap, configuration) {
+		super({position: 'topleft'});
+		this.#dynmap = dynmap;
+		this.#configuration = configuration;
+		this.addTo(dynmap.map);
+	}
 
-		getPosition: function() {
-			return 'topleft';
-		},
+	onAdd() {
+		const configuration = this.#configuration;
+		const container = element('div', {
+			className: configuration.hidey ? 'coord-control coord-control-noy' : 'coord-control'
+		}, element('span', {
+			className: 'coord-control-label',
+			textContent: (configuration.label || 'x,y,z') + ': '
+		}), element('br'), this.#value);
 
-		getContainer: function() {
-			return this._container;
-		},
+		if (configuration['show-mcr']) container.append(element('br'), this.#region);
+		if (configuration['show-chunk']) container.append(element('br'), this.#chunk);
+		this.#reset();
+		return container;
+	}
 
-		_update: function() {
-			if (!this._map) return;
-		}
-	});
+	getEvents() {
+		return {pointermove: this.#show, pointerout: this.#reset};
+	}
 
-	var coord = new Coord();
-	dynmap.map.addControl(coord);
-	dynmap.map.on('mousemove', function(mevent) {
-		if(!dynmap.map) return;
-		var loc = dynmap.getProjection().fromLatLngToLocation(mevent.latlng, dynmap.world.sealevel+1);
-		if(configuration.hidey)
-			coord.valfield.text(Math.round(loc.x) + ',' + Math.round(loc.z));
-		else
-			coord.valfield.text(Math.round(loc.x) + ',' + loc.y + ',' + Math.round(loc.z));
-		if(configuration['show-mcr'])
-			coord.mcrfield.text('r.' + Math.floor(loc.x/512) + '.' + Math.floor(loc.z/512) + '.mca');
-		if(configuration['show-chunk'])
-			coord.chunkfield.text('Chunk: ' + Math.floor(loc.x/16) + ',' + Math.floor(loc.z/16));
-	});
-	dynmap.map.on('mouseout', function(mevent) {
-		if(!dynmap.map) return;
-		if(configuration.hidey)
-			coord.valfield.text('---,---');
-		else
-			coord.valfield.text('---,---,---');
-		if(configuration['show-mcr'])
-			coord.mcrfield.text('--------');
-		if(configuration['show-chunk'])
-			coord.chunkfield.text('Chunk: ---,---');
-	});
-};
+	#show(event) {
+		const dynmap = this.#dynmap;
+		const location = dynmap.getProjection().fromLatLngToLocation(event.latlng, dynmap.world.sealevel + 1);
+		const {x, y, z} = location;
+		this.#value.textContent = this.#configuration.hidey
+			? `${Math.round(x)},${Math.round(z)}`
+			: `${Math.round(x)},${y},${Math.round(z)}`;
+		this.#region.textContent = `r.${Math.floor(x / 512)}.${Math.floor(z / 512)}.mca`;
+		this.#chunk.textContent = `Chunk: ${Math.floor(x / 16)},${Math.floor(z / 16)}`;
+	}
+
+	#reset() {
+		this.#value.textContent = this.#configuration.hidey ? '---,---' : '---,---,---';
+		this.#region.textContent = '--------';
+		this.#chunk.textContent = 'Chunk: ---,---';
+	}
+}

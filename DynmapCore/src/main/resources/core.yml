@@ -4,5 +4,5 @@ airmap-version: "${airmapversion}"
 airmap-build: "${buildnumber}"
 airmap-revision: "${revision}"
 mariadb-driver-version: "${mariadbdriverversion}"
-jquery-version: "${jqueryversion}"
-authors: [mikeprimm]
+web-assets: "${webassets}"
+authors: [airgalaxie]

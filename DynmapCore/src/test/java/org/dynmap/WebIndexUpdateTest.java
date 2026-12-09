@@ -4,34 +4,215 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
-import java.nio.file.attribute.PosixFileAttributes;
-import java.nio.file.attribute.PosixFilePermission;
-import java.util.EnumSet;
-import java.util.Set;
-import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class WebIndexUpdateTest {
     @TempDir
-    Path webDirectory;
+    Path root;
 
     @Test
-    void missingIndexIsLeftForTheExistingInstallationMechanism() throws IOException {
-        Path index = webDirectory.resolve("index.html");
+    void installsTheBundledModuleTreeOnFreshDeployments() throws IOException {
+        var index = root.resolve("web/index.html");
+        var backups = root.resolve("backups");
+        byte[] bundled;
+        try (var input = getClass().getResourceAsStream("/extracted/web/index.html")) {
+            bundled = input.readAllBytes();
+        }
 
-        assertFalse(DynmapCore.updateWebIndexVersion(index.toFile(), "2.1.0-new", "4.1.0"));
-        assertFalse(Files.exists(index));
-        assertFalse(Files.exists(webDirectory.resolve("index.html.old")));
+        DynmapCore.installWebIndex(index, bundled, backups);
+
+        String html = Files.readString(index);
+        var module = java.util.regex.Pattern.compile("js/system-[0-9a-f]{64}/main\\.js").matcher(html);
+        assertTrue(module.find());
+        String prefix = "/extracted/web/" + module.group().replace("main.js", "");
+        assertTrue(getClass().getResource(prefix + "main.js") != null);
+        assertTrue(getClass().getResource(prefix + "vendor/leaflet/src/Leaflet.js") != null);
+        assertTrue(getClass().getResource(prefix + "vendor/leaflet/LICENSE") != null);
+        assertFalse(Files.exists(backups));
+    }
+
+    @Test
+    void backsUpCustomIndicesAndReplacesThemIdempotently() throws IOException {
+        var index = root.resolve("index.html");
+        var backups = root.resolve("backups");
+        var original = "<script src=\"custom.js\"></script>";
+        Files.writeString(index, original);
+        var bundled = "<script type=\"module\" src=\"js/system-new/main.js\"></script>";
+
+        DynmapCore.installWebIndex(index, bundled.getBytes(StandardCharsets.UTF_8), backups);
+        DynmapCore.installWebIndex(index, bundled.getBytes(StandardCharsets.UTF_8), backups);
+
+        assertEquals(bundled, Files.readString(index));
+        try (var files = Files.list(backups.resolve("index"))) {
+            var entries = files.toList();
+            assertEquals(1, entries.size());
+            assertEquals(original, Files.readString(entries.getFirst()));
+        }
+    }
+
+    @Test
+    void leavesTheOldIndexWhenTheBackupCannotBeCreated() throws IOException {
+        var index = root.resolve("index.html");
+        Files.writeString(index, "original");
+        var backups = Files.writeString(root.resolve("backups"), "file");
+
+        assertThrows(IOException.class,
+                () -> DynmapCore.installWebIndex(index, "new".getBytes(StandardCharsets.UTF_8), backups));
+        assertEquals("original", Files.readString(index));
+    }
+
+    @Test
+    void retiresOnlyManagedAssetsAndPreservesCustomFiles() throws IOException {
+        Path web = Files.createDirectory(root.resolve("web"));
+        Path js = Files.createDirectory(web.resolve("js"));
+        Path backups = root.resolve("backups");
+        String active = "system-" + "0".repeat(64);
+        String old = "system-" + "1".repeat(64);
+        Path activeModule = Files.writeString(Files.createDirectory(js.resolve(active)).resolve("main.js"), "active");
+        Path oldModule = Files.writeString(Files.createDirectory(js.resolve(old)).resolve("main.js"), "old");
+        Path custom = Files.writeString(js.resolve("custom.js"), "custom component");
+        Path override = Files.writeString(Files.createDirectory(web.resolve("css")).resolve("override.css"), "local CSS");
+        Path config = Files.writeString(Files.createDirectory(web.resolve("standalone")).resolve("config.js"), "live config");
+
+        DynmapCore.retireLegacyWebFiles(web, backups, active);
+        DynmapCore.retireLegacyWebFiles(web, backups, active);
+
+        assertFalse(Files.exists(oldModule.getParent()));
+        assertEquals("active", Files.readString(activeModule));
+        assertEquals("custom component", Files.readString(custom));
+        assertEquals("local CSS", Files.readString(override));
+        assertEquals("live config", Files.readString(config));
+    }
+
+    @Test
+    void extractsTheNewModuleTreeAndKeepsTheOriginalScriptsOnRestart() throws Exception {
+        Path web = Files.createDirectory(root.resolve("web"));
+        Path originalScripts = Files.createDirectory(web.resolve("js"));
+        Files.writeString(originalScripts.resolve("leaflet.js"), "legacy Leaflet");
+        Files.writeString(originalScripts.resolve("custom.js"), "local component");
+        Files.writeString(web.resolve("index.html"), "legacy index");
+        Path existingBackup = Files.createDirectory(web.resolve("old_js"));
+        Files.writeString(existingBackup.resolve("map.js"), "earlier backup");
+
+        Path bundledWeb = Path.of(getClass().getResource("/extracted/web/index.html").toURI()).getParent();
+        Path archive = root.resolve("adapter.jar");
+        try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(archive));
+             var files = Files.walk(bundledWeb)) {
+            for (Path file : files.filter(Files::isRegularFile).toList()) {
+                String resource = bundledWeb.relativize(file).toString().replace(java.io.File.separatorChar, '/');
+                zip.putNextEntry(new java.util.zip.ZipEntry("extracted/web/" + resource));
+                Files.copy(file, zip);
+                zip.closeEntry();
+            }
+        }
+
+        DynmapCore core = new DynmapCore();
+        core.setDataFolder(root.toFile());
+        core.setPluginJarFile(archive.toFile());
+        var webpath = DynmapCore.class.getDeclaredField("webpath");
+        webpath.setAccessible(true);
+        webpath.set(core, "web");
+        var loadVersion = DynmapCore.class.getDeclaredMethod("loadVersion");
+        loadVersion.setAccessible(true);
+        loadVersion.invoke(core);
+        var extract = DynmapCore.class.getDeclaredMethod("updateExtractedFiles");
+        extract.setAccessible(true);
+        extract.invoke(core);
+
+        assertEquals(Files.readString(bundledWeb.resolve("index.html")), Files.readString(web.resolve("index.html")));
+        String directory;
+        try (var scripts = Files.list(bundledWeb.resolve("js"))) {
+            directory = scripts.findFirst().orElseThrow().getFileName().toString();
+        }
+        assertTrue(DynmapCore.hasCompleteWebModuleTree(archive.toFile(), web, directory));
+        assertEquals("earlier backup", Files.readString(existingBackup.resolve("map.js")));
+        assertEquals("legacy Leaflet", Files.readString(web.resolve("old_js.1/leaflet.js")));
+        assertEquals("local component", Files.readString(web.resolve("old_js.1/custom.js")));
+        assertFalse(Files.exists(web.resolve("js/leaflet.js")));
+        assertFalse(Files.exists(web.resolve("js/custom.js")));
+
+        Files.writeString(web.resolve("js/custom.js"), "updated component");
+        extract.invoke(core);
+
+        assertEquals("updated component", Files.readString(web.resolve("js/custom.js")));
+        assertEquals("local component", Files.readString(web.resolve("old_js.1/custom.js")));
+        assertFalse(Files.exists(web.resolve("old_js.2")));
+    }
+
+    @Test
+    void movesTheWholeScriptDirectoryOnceIncludingCustomFiles() throws IOException {
+        Path web = Files.createDirectory(root.resolve("web"));
+        Path js = Files.createDirectory(web.resolve("js"));
+        Files.writeString(js.resolve("custom.js"), "old custom");
+
+        DynmapCore.migrateWebScripts(web);
+        assertEquals("old custom", Files.readString(web.resolve("old_js/custom.js")));
+        assertFalse(Files.exists(js.resolve("custom.js")));
+
+        Files.writeString(js.resolve("main.js"), "new module");
+        DynmapCore.migrateWebScripts(web);
+        assertEquals("new module", Files.readString(js.resolve("main.js")));
+        assertFalse(Files.exists(web.resolve("old_js.1")));
+    }
+
+    @Test
+    void preservesExistingBackupsAndPicksTheNextFreeName() throws IOException {
+        Path web = Files.createDirectory(root.resolve("web"));
+        Path js = Files.createDirectory(web.resolve("js"));
+        Files.writeString(js.resolve("map.js"), "previous scripts");
+        Files.writeString(Files.createDirectory(web.resolve("old_js")).resolve("map.js"), "first backup");
+        Files.createDirectory(web.resolve("old_js.1"));
+
+        DynmapCore.migrateWebScripts(web);
+
+        assertEquals("first backup", Files.readString(web.resolve("old_js/map.js")));
+        assertEquals("previous scripts", Files.readString(web.resolve("old_js.2/map.js")));
+        assertTrue(Files.isDirectory(js));
+    }
+
+    @Test
+    void freshInstallAndExtractionRetryDoNotCreateABackup() throws IOException {
+        Path web = root.resolve("web");
+        DynmapCore.migrateWebScripts(web);
+        Path js = web.resolve("js");
+        assertTrue(Files.isDirectory(js));
+        Files.writeString(js.resolve("partial.js"), "partial");
+
+        DynmapCore.migrateWebScripts(web);
+
+        assertFalse(Files.exists(web.resolve("old_js")));
+        assertEquals("partial", Files.readString(js.resolve("partial.js")));
+    }
+
+    @Test
+    void detectsMissingAndTruncatedModulesEvenWhenTheEntryPointExists() throws IOException {
+        String directory = "system-" + "0".repeat(64);
+        String entry = "js/" + directory + "/main.js";
+        String dependency = "js/" + directory + "/vendor/leaflet/src/dom/DomEventUtil.js";
+        Path archive = root.resolve("adapter.jar");
+        try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(archive))) {
+            for (String path : new String[] {entry, dependency}) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("extracted/web/" + path));
+                zip.write(new byte[] {1, 2, 3});
+                zip.closeEntry();
+            }
+        }
+        Path web = root.resolve("web");
+        Files.createDirectories(web.resolve(dependency).getParent());
+        Files.write(web.resolve(entry), new byte[] {1, 2, 3});
+
+        assertFalse(DynmapCore.hasCompleteWebModuleTree(archive.toFile(), web, directory));
+        Files.write(web.resolve(dependency), new byte[] {1});
+        assertFalse(DynmapCore.hasCompleteWebModuleTree(archive.toFile(), web, directory));
+        Files.write(web.resolve(dependency), new byte[] {1, 2, 3});
+        assertTrue(DynmapCore.hasCompleteWebModuleTree(archive.toFile(), web, directory));
     }
 
     @Test
@@ -39,100 +220,5 @@ class WebIndexUpdateTest {
         assertFalse(DynmapCore.isVersionUpdate("3.9-Dev", "3.9-Dev", "3.9-Dev"));
         assertTrue(DynmapCore.isVersionUpdate("3.8", "3.8", "3.9"));
         assertTrue(DynmapCore.isVersionUpdate("3.9", "3.8", "3.9"));
-    }
-
-    @Test
-    void updatesOnlyAssetVersionsAndPreservesCustomContentAndFormatting() throws IOException {
-        Path index = webDirectory.resolve("index.html");
-        String migrateComment = "\t<!-- not in use ? test it <script type=\"text/javascript\" "
-                + "src=\"js/jquery-migrate-4.0.2.js?_=old-build\"></script>-->\n";
-        String original = "<!doctype html>\n"
-                + "<!-- custom comment -->\n"
-                + migrateComment
-                + "<link href=\"custom.css?_=old-build\">\n"
-                + "<!-- <script src='disabled.js?_=older&debug=true'></script> -->\n"
-                + "<script defer src='./js/jquery-4.0.0.js?_=old-build'></script>\n"
-                + "<script src='https://example.invalid/js/jquery-4.0.0.js'></script>\n"
-                + "<style>body { color: rebeccapurple; }</style>\n"
-                + "<script>window.customSetting = true;</script>\n";
-        Files.writeString(index, original, StandardCharsets.UTF_8);
-        Object fileKey = Files.readAttributes(index, BasicFileAttributes.class).fileKey();
-
-        assertTrue(DynmapCore.updateWebIndexVersion(index.toFile(), "2.1.0-new", "4.1.0"));
-
-        String expected = original
-                .replace(migrateComment, "")
-                .replace("./js/jquery-4.0.0.js", "./js/jquery-4.1.0.js")
-                .replace("?_=old-build", "?_=2.1.0-new")
-                .replace("?_=older", "?_=2.1.0-new");
-        assertEquals(expected, Files.readString(index, StandardCharsets.UTF_8));
-        assertEquals(original, Files.readString(webDirectory.resolve("index.html.old"), StandardCharsets.UTF_8));
-        if (fileKey != null) {
-            assertEquals(fileKey, Files.readAttributes(index, BasicFileAttributes.class).fileKey());
-        }
-    }
-
-    @Test
-    void repeatedUpdateReplacesTheSingleBackupWithThePreviousIndex() throws IOException {
-        Path index = webDirectory.resolve("index.html");
-        String first = "<script src=\"app.js?_=one\"></script>\n";
-        Files.writeString(index, first, StandardCharsets.UTF_8);
-        DynmapCore.updateWebIndexVersion(index.toFile(), "two", "4.1.0");
-        String second = Files.readString(index, StandardCharsets.UTF_8);
-
-        DynmapCore.updateWebIndexVersion(index.toFile(), "three", "4.1.0");
-
-        assertEquals("<script src=\"app.js?_=three\"></script>\n",
-                Files.readString(index, StandardCharsets.UTF_8));
-        assertEquals(second,
-                Files.readString(webDirectory.resolve("index.html.old"), StandardCharsets.UTF_8));
-        try (Stream<Path> files = Files.list(webDirectory)) {
-            assertEquals(1, files
-                    .filter(path -> path.getFileName().toString().endsWith(".old"))
-                    .count());
-        }
-    }
-
-    @Test
-    void preservesPosixOwnerGroupAndPermissions() throws IOException {
-        assumeTrue(Files.getFileStore(webDirectory).supportsFileAttributeView("posix"));
-        Path index = webDirectory.resolve("index.html");
-        Files.writeString(index, "<script src=\"app.js?_=old\"></script>\n", StandardCharsets.UTF_8);
-        Set<PosixFilePermission> permissions = EnumSet.of(
-                PosixFilePermission.OWNER_READ,
-                PosixFilePermission.OWNER_WRITE,
-                PosixFilePermission.GROUP_READ,
-                PosixFilePermission.OTHERS_READ);
-        Files.setPosixFilePermissions(index, permissions);
-        PosixFileAttributes before = Files.readAttributes(index, PosixFileAttributes.class);
-
-        DynmapCore.updateWebIndexVersion(index.toFile(), "new", "4.1.0");
-
-        PosixFileAttributes after = Files.readAttributes(index, PosixFileAttributes.class);
-        assertEquals(before.owner(), after.owner());
-        assertEquals(before.group(), after.group());
-        assertEquals(before.permissions(), after.permissions());
-    }
-
-    @Test
-    void deniedDirectWriteLeavesOriginalIndexInPlace() throws IOException {
-        assumeTrue(Files.getFileStore(webDirectory).supportsFileAttributeView("posix"));
-        Path index = webDirectory.resolve("index.html");
-        String original = "<script src=\"app.js?_=old\"></script>\n";
-        Files.writeString(index, original, StandardCharsets.UTF_8);
-        Set<PosixFilePermission> originalPermissions = Files.getPosixFilePermissions(index);
-        Files.setPosixFilePermissions(index, EnumSet.of(PosixFilePermission.OWNER_READ));
-        assumeFalse(Files.isWritable(index));
-        Object fileKey = Files.readAttributes(index, BasicFileAttributes.class).fileKey();
-        try {
-            assertThrows(IOException.class,
-                    () -> DynmapCore.updateWebIndexVersion(index.toFile(), "new", "4.1.0"));
-            assertEquals(original, Files.readString(index, StandardCharsets.UTF_8));
-            if (fileKey != null) {
-                assertEquals(fileKey, Files.readAttributes(index, BasicFileAttributes.class).fileKey());
-            }
-        } finally {
-            Files.setPosixFilePermissions(index, originalPermissions);
-        }
     }
 }

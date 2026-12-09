@@ -1,111 +1,67 @@
-componentconstructors['chatbox'] = function(dynmap, configuration) {
-	var me = this;
-	
-	if(dynmap.getBoolParameterByName("hidechat"))
-		return;
-	var chat = $('<div/>')
-		.addClass('chat')
-		.appendTo(dynmap.options.container);
-	var messagelist = $('<div/>')
-		.addClass('messagelist')
-		.appendTo(chat);
+import {chat_encoder, getMinecraftHead} from './minecraft.js';
+import {element, htmlFragment} from './dom.js';
 
-	if (configuration.visiblelines) {
-		messagelist.css('max-height', configuration.visiblelines + 'em');
-	}
-	else {
-		messagelist.css('max-height', '6em');
-	}	
+export default class Chatbox {
+	constructor(dynmap, configuration) {
+		if (dynmap.getBoolParameterByName('hidechat')) return;
 
-	if (configuration.scrollback) {
-		messagelist.addClass('scrollback')
-			.click( function() { $(this).hide(); } );		 
-	}
-	
-	var addrow = function(row) {
+		const messages = element('div', {
+			className: 'messagelist',
+			style: {maxHeight: (configuration.visiblelines || 6) + 'em'}
+		});
+		dynmap.options.container.append(element('div', {className: 'chat'}, messages));
+
 		if (configuration.scrollback) {
-			var c = messagelist.children();
-			c.slice(0, Math.max(0, c.length-configuration.scrollback)).each(function(index, elem){ $(elem).remove(); });
-		} else {
-			setTimeout(function() { row.remove(); }, (configuration.messagettl * 1000));
-		}
-		messagelist.append(row);
-		messagelist.show();
-		messagelist.scrollTop(messagelist.scrollHeight());
-	};
-	
-	$(dynmap).on('playerjoin', function(event, playername) {
-		if ((dynmap.options.joinmessage.length > 0) && (playername.length > 0)) {
-			addrow($('<div/>')
-				.addClass('messagerow')
-				.append(dynmap.options.joinmessage.replace('%playername%', playername))
-				);
-		}
-		else if ((dynmap.options['msg-hiddennamejoin'].length > 0) && (playername.length == 0)) {
-			addrow($('<div/>')
-				.addClass('messagerow')
-				.append(dynmap.options['msg-hiddennamejoin'])
-				);
-		}
-	});
-	
-	$(dynmap).on('playerquit', function(event, playername) {
-		if ((dynmap.options.quitmessage.length > 0) && (playername.length > 0)) {
-			addrow($('<div/>')
-				.addClass('messagerow')
-				.append(dynmap.options.quitmessage.replace('%playername%', playername))
-				);
-		}
-		else if ((dynmap.options['msg-hiddennamequit'].length > 0) && (playername.length == 0)) {
-			addrow($('<div/>')
-				.addClass('messagerow')
-				.append(dynmap.options['msg-hiddennamequit'])
-				);
-		}
-	});
-	
-	$(dynmap).on('chat', function(event, message) {
-		var playerName = message.name;
-		var playerAccount = message.account;
-		var messageRow = $('<div/>')
-			.addClass('messagerow');
-
-		var playerIconContainer = $('<span/>')
-			.addClass('messageicon');
-
-		if (message.source === 'player' && configuration.showplayerfaces &&
-			playerAccount) {
-			getMinecraftHead(playerAccount, 16, function(head) {
-				messageRow.icon = $(head)
-					.addClass('playerMessageIcon')
-					.appendTo(playerIconContainer);
-			});
+			messages.classList.add('scrollback');
+			messages.addEventListener('click', () => { messages.hidden = true; });
 		}
 
-		var playerChannelContainer = '';
-		if (message.channel) {
-			playerChannelContainer = $('<span/>').addClass('messagetext')
-			.text('[' + message.channel + '] ')
-			.appendTo(messageRow);
-		}
-			
-		if (message.source === 'player' && configuration.showworld && playerAccount) {
-			var playerWorldContainer = $('<span/>')
-			 .addClass('messagetext')
-			 .text('['+dynmap.players[playerAccount].location.world.name+']')
-			 .appendTo(messageRow);
-		}
+		const addRow = row => {
+			if (configuration.scrollback) {
+				const children = [...messages.children];
+				const excess = Math.max(0, children.length - configuration.scrollback);
+				children.slice(0, excess).forEach(child => child.remove());
+			} else {
+				setTimeout(() => row.remove(), configuration.messagettl * 1000);
+			}
+			messages.append(row);
+			messages.hidden = false;
+			messages.scrollTop = messages.scrollHeight;
+		};
+		const addPlayerNotice = (playerName, namedMessage, hiddenMessage) => {
+			const message = playerName ? namedMessage.replace('%playername%', playerName) : hiddenMessage;
+			if (message) addRow(element('div', {className: 'messagerow'}, htmlFragment(message)));
+		};
 
-		var playerNameContainer = '';
-		if(message.name) {
-			playerNameContainer = $('<span/>').addClass('messagetext').append(' '+message.name+': ');
-		}
-		
-		var playerMessageContainer = $('<span/>')
-			.addClass('messagetext')
-			.text(chat_encoder(message));
+		dynmap.on('playerjoin', playerName =>
+			addPlayerNotice(playerName, dynmap.options.joinmessage, dynmap.options['msg-hiddennamejoin']));
+		dynmap.on('playerquit', playerName =>
+			addPlayerNotice(playerName, dynmap.options.quitmessage, dynmap.options['msg-hiddennamequit']));
 
-		messageRow.append(playerIconContainer,playerChannelContainer,playerNameContainer,playerMessageContainer);
-		addrow(messageRow);
-	});
-};
+		dynmap.on('chat', message => {
+			const row = element('div', {className: 'messagerow'});
+			const icon = element('span', {className: 'messageicon'});
+			if (message.source === 'player' && message.account) {
+				if (configuration.showplayerfaces) {
+					getMinecraftHead(dynmap, message.account, 16, head => {
+						head.classList.add('playerMessageIcon');
+						icon.append(head);
+					});
+				}
+				const world = dynmap.players[message.account]?.location.world;
+				if (configuration.showworld && world) {
+					row.append(element('span', {className: 'messagetext', textContent: '[' + world.name + ']'}));
+				}
+			}
+			row.append(icon);
+			if (message.channel) {
+				row.append(element('span', {className: 'messagetext', textContent: '[' + message.channel + '] '}));
+			}
+			if (message.name) {
+				row.append(element('span', {className: 'messagetext'}, htmlFragment(' ' + message.name + ': ')));
+			}
+			row.append(element('span', {className: 'messagetext', textContent: chat_encoder(dynmap, message)}));
+			addRow(row);
+		});
+	}
+}

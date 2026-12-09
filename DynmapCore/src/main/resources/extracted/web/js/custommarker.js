@@ -1,45 +1,25 @@
-L.CustomMarker = L.Marker.extend({
-	
-	options: {
-		elementCreator: undefined,
-		shadowCreator: undefined,
-		clickable: true,
-		draggable: false
-	},
-	
-	initialize: function(latlng, options) {
-		//Dynmap - Pass options to CustomIcon
-		options.icon = new L.CustomIcon(options);
+import {DivIcon, Marker} from './vendor/leaflet/src/Leaflet.js';
 
-		L.Util.setOptions(this, options);
-		this._latlng = latlng;
-	},
-});
-
-L.CustomIcon = L.DivIcon.extend({
-	options: {
-		elementCreator: function() {
-			return document.createElement('div');
-		},
-		shadowCreator: function() { },
-		className: '', //Remove divIcon class
-	},
-
-	initialize: function(options) {
-		L.Util.setOptions(this, options);
-	},
+class CustomIcon extends DivIcon {
+	static defaultOptions = {
+		elementCreator: () => document.createElement('div'),
+		shadowCreator: () => null,
+		className: ''
+	};
 
 	createIcon() {
-		//Call elementCreator to create icon
-		var icon = this.options.elementCreator(),
-			className = icon.className;
-
-		icon.className += ' leaflet-marker-icon'; //Required for correct styling
-
+		const icon = this.options.elementCreator();
+		icon.classList.add('leaflet-marker-icon');
 		return icon;
-	},
+	}
 
 	createShadow() {
-		return this.options.shadowCreator();
+		return this.options.shadowCreator() ?? null;
 	}
-});
+}
+
+export class CustomMarker extends Marker {
+	constructor(latlng, options) {
+		super(latlng, {...options, icon: new CustomIcon(options)});
+	}
+}

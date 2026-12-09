@@ -1,94 +1,99 @@
-"use strict";
-//if (!console) console = { log: function() {} };
+import {element, mountElement, outerHeight, contentHeight, setHeight, htmlFragment} from './dom.js';
+import {requestJson} from './http.js';
+import {LatLng, LeafletMap, SimpleCRS} from './vendor/leaflet/src/Leaflet.js';
+import {DynmapLayerControl, Location, swtch} from './dynmaputils.js';
+import {HDMapType} from './hdmap.js';
+import {createListSection} from './sidebarutils.js';
+import {getMinecraftHead} from './minecraft.js';
+import {dynmapversion} from './version.js';
 
-var componentconstructors = {};
-var maptypes = {};
-var map = null;	// Leaflet assumes top-level 'map'...
+const builtinComponents = new Set([
+	'chat', 'chatballoon', 'chatbox', 'coord', 'digitalclock', 'inactive',
+	'link', 'logo', 'markers', 'playermarkers', 'projectiontest', 'regions',
+	'sidebarmarkers', 'testcomponent', 'timeofdayclock'
+]);
 
-componentconstructors['testcomponent'] = function(dynmap, configuration) {
-	console.log('initialize');
-	$(dynmap).on('worldchanged', function() { console.log('worldchanged'); });
-	$(dynmap).on('mapchanging', function() { console.log('mapchanging'); });
-	$(dynmap).on('mapchanged', function() { console.log('mapchanged'); });
-	$(dynmap).on('zoomchanged', function() { console.log('zoomchanged'); });
-	$(dynmap).on('worldupdating', function() { console.log('worldupdating'); });
-	$(dynmap).on('worldupdate', function() { console.log('worldupdate'); });
-	$(dynmap).on('worldupdated', function() { console.log('worldupdated'); });
-	$(dynmap).on('worldupdatefailed', function() { console.log('worldupdatefailed'); });
-	$(dynmap).on('playeradded', function() { console.log('playeradded'); });
-	$(dynmap).on('playerremoved', function() { console.log('playerremoved'); });
-	$(dynmap).on('playerupdated', function() { console.log('playerupdated'); });
-};
+export class DynMap extends EventTarget {
+	components = [];
+	worlds = {};
+	registeredTiles = [];
+	players = {};
+	lasttimestamp = new Date().getTime();
+	reqid = 0;
+	servertime = 0;
+	serverday = false;
+	inittime = new Date().getTime();
+	followingPlayer = '';
+	initfollow = null;
+	missedupdates = 0;
+	maxcount = -1;
+	currentcount = 0;
+	sidebar = null;
+	sidebarPanel = null;
+	playerlist = null;
+	playerfield = null;
+	layercontrol = undefined;
+	sidebarSections = [];
+	nogui = false;
+	nocompass = false;
+	layersetlist = [];
+	markerSets = {};
 
-function DynMap(options) {
-	var me = this;
-	if(me.checkForSavedURL())
-		return;
-	me.options = options;
-	$.getJSON(me.formatUrl("configuration", { timestamp: me.lasttimestamp }), function(configuration) {
-		if(configuration.error) {
-			alert(configuration.error);
-		}
-		else {
-			me.configure(configuration);
-			me.initialize();
-		}
-	}, function(status, statusMessage) {
-		alert('Could not retrieve configuration: ' + statusMessage);
-	});
-}
-DynMap.prototype = {
-	components: [],
-	worlds: {},
-	registeredTiles: [],
-	players: {},
-	
-	lasttimestamp: new Date().getTime(), /* Pseudorandom - prevent cached '?0' */
-	reqid: 0,
-    servertime: 0,
-    serverday: false,
-    inittime: new Date().getTime(),
-    
-	followingPlayer: '',
-	initfollow: null,
-	
-	missedupdates: 0,
-	maxcount: -1,
-	currentcount: 0,
-	
-	sidebar: null,
-	sidebarPanel: null,
-	playerlist: null,
-	playerfield: null,
-	layercontrol: undefined,
-	
-	sidebarSections: [],
-	
-	nogui: false,
-	nocompass: false,
-	
-	formatUrl: function(name, options) {
+	constructor(options) {
+		super();
+		var me = this;
+		if(me.checkForSavedURL())
+			return;
+		me.options = options;
+		requestJson(me.formatUrl("configuration", { timestamp: me.lasttimestamp }), function(configuration) {
+			if (!configuration) {
+				alert('Could not retrieve configuration: empty response');
+			} else if(configuration.error) {
+				alert(configuration.error);
+			}
+			else {
+				me.configure(configuration);
+				me.initialize();
+			}
+		}, function(status, statusMessage) {
+			alert('Could not retrieve configuration: ' + statusMessage);
+		});
+	}
+
+	on(type, callback) {
+		this.addEventListener(type, event => callback(event.detail));
+	}
+
+	emit(type, detail) {
+		this.dispatchEvent(new CustomEvent(type, {detail}));
+	}
+
+	formatUrl(name, options) {
 		var url = this.options.url[name];
-		$.each(options, function(n,v) {
+		Object.entries(options ?? {}).forEach(([n, v]) => {
 			url = url.replace("{" + n + "}", encodeURIComponent(v));
 		});
 		return url;
-	},
-	configure: function(configuration) {
-		var me = this;
-		$.extend(me.options, configuration);
+	}
 
-		$.each(me.options.worlds, function(index, worldentry) {
-			var world = me.worlds[worldentry.name] = $.extend({}, worldentry, {
+	configure(configuration) {
+		var me = this;
+		Object.assign(me.options, configuration);
+
+		(me.options.worlds ?? []).forEach((worldentry, index) => {
+			var world = me.worlds[worldentry.name] = Object.assign({}, worldentry, {
 				maps: {}
 			});
 
-			$.each(worldentry.maps, function(index, mapentry) {
-				var map = $.extend({}, mapentry, {
+			(worldentry.maps ?? []).forEach((mapentry, index) => {
+				var map = Object.assign({}, mapentry, {
 					world: world,
 					dynmap: me
 				});
-				map = world.maps[mapentry.name] = maptypes[mapentry.type](map);
+				if (mapentry.type !== 'HDMapType') {
+					throw new Error('Unsupported map type: ' + mapentry.type);
+				}
+				map = world.maps[mapentry.name] = new HDMapType(map);
 				if(me.options.defaultmap && me.options.defaultmap == mapentry.name)
 					world.defaultmap = map;
 				world.defaultmap = world.defaultmap || map;
@@ -122,21 +127,19 @@ DynMap.prototype = {
 		if(urlarg != "") {
 			me.nocompass = (urlarg == 'true');
 		}
-	},
-	initialize: function() {
+	}
+
+	initialize() {
 		var me = this;
 
 		// Get a handle to the DOM element which acts as the overall container and apply a class of
 		// "dynmap" to it.
-		var container = $(me.options.container);
-		container.addClass('dynmap');
+		var container = me.options.container;
+		container.classList.add('dynmap');
 
 		// Create a new container within the main container which actually holds the map. It needs a
 		// class of "map".
-		var mapContainer;
-		(mapContainer = $('<div/>'))
-			.addClass('map')
-			.appendTo(container);
+		const mapContainer = mountElement(container, element('div', {className: 'map'}));
 
 		// Set the title if the options specify one.
 		if(me.options.title)
@@ -167,57 +170,49 @@ DynMap.prototype = {
 		if(sidebaropen == 'false' || sidebaropen == 'true' || sidebaropen == 'pinned')
 			me.options.sidebaropened = sidebaropen;
 
-		var map = this.map = new L.Map(mapContainer.get(0), {
+		var map = this.map = new LeafletMap(mapContainer, {
 			zoom: me.options.defaultzoom,
-			center: new L.LatLng(0, 0),
+			center: new LatLng(0, 0),
 			zoomAnimation: true,
 			zoomControl: !me.nogui,
 			attributionControl: false,
-			crs: L.CRS.Simple,
+			crs: SimpleCRS,
 			worldCopyJump: false
 		});
-		window.map = map; // Placate Leaflet need for top-level 'map'....
 
 		map.on('zoomend', function() {
-			$(me).trigger('zoomchanged');
+			me.emit('zoomchanged');
 		});
-
-		/*google.maps.event.addListener(map, 'dragstart', function(mEvent) {
-			me.followPlayer(null);
-		});*/
 
 		// Sidebar
 		var panel;
 		var sidebar;
-		var pinbutton;
 		var nopanel = (me.getParameterByName('nopanel') == 'true') || me.nogui;
 
 		var pincls = 'pinned';
 		if(me.options.sidebaropened == 'false')
 			pincls = '';
-		sidebar = me.sidebar = $('<div/>')
-			.addClass('sidebar ' + pincls);
+		sidebar = me.sidebar = element("div", {className: 'sidebar ' + pincls});
 
-		panel = me.sidebarPanel = $('<div/>')
-			.addClass('panel')
-			.appendTo(sidebar);
+		panel = me.sidebarPanel = mountElement(sidebar, element("div", {className: 'panel'}));
 
 		if(me.options.sidebaropened != 'true') { // false or pinned
 			// Pin button.
-			pinbutton = $('<div/>')
-				.addClass('pin')
-				.click(function() {
-					sidebar.toggleClass('pinned');
-				})
-				.appendTo(panel);
+			panel.append(element("div", {
+				className: 'pin',
+				onclick: function() {
+					sidebar.classList.toggle('pinned');
+				}
+			}));
 		}
-		
-		if(!nopanel)
-			sidebar.appendTo(container);
 
-		var worldsSection = SidebarUtils.createListSection(me.options['msg-maptypes']);
-		me.worldlist = worldsSection.content.addClass('worldlist');
-		worldsSection.section.appendTo(panel);
+		if(!nopanel)
+			container.append(sidebar);
+
+		var worldsSection = createListSection(me.options['msg-maptypes']);
+		me.worldlist = worldsSection.content;
+		me.worldlist.classList.add('worldlist');
+		panel.append(worldsSection.section);
 		me.sidebarSections.push(worldsSection);
 
 		function getWorldDisplayTitle(world) {
@@ -239,23 +234,18 @@ DynMap.prototype = {
 
         var maplists = {};
 		var worldsadded = {};
-		$.each(me.worlds, function(index, world) {
+		Object.entries(me.worlds ?? {}).forEach(([index, world]) => {
 			var maplist;
-			world.element = $('<li/>')
-				.addClass('world subsection')
-				.attr({ title: world.name })
-				.text(getWorldDisplayTitle(world))
-				.append(maplist = $('<ul/>')
-						.addClass('maplist sublist')
-				)
-				.data('world', world);
+			world.element = element("li", {className: 'world subsection', title: world.name, textContent: getWorldDisplayTitle(world)},
+				maplist = element("ul", {className: 'maplist sublist'})
+			);
 			maplists[world.name] = maplist;
 		});
 
-		$.each(me.worlds, function(index, world) {
+		Object.entries(me.worlds ?? {}).forEach(([index, world]) => {
 			var maplist = maplists[world.name];
 
-			$.each(world.maps, function(mapindex, map) {
+			Object.entries(world.maps ?? {}).forEach(([mapindex, map]) => {
 				//me.map.mapTypes.set(map.world.name + '.' + map.name, map);
 				var wname = world.name;
 				if(map.options.append_to_world) {
@@ -284,128 +274,138 @@ DynMap.prototype = {
 				    worldName = 'world';
 				    mapName = [ 'surface', 'flat', 'biome', 'cave' ].includes(mapindex) ? mapindex : 'flat';
 				}
-				map.element = $('<li/>')
-					.addClass('map item')
-					.append($('<a/>')
-							.attr({ title: map.options.title, href: '#' })
-							.addClass('maptype')
-							.css({ backgroundImage: 'url(' + (map.options.icon || ('images/block_' + worldName + '_' + mapName + '.png')) + ')' })
-							.text(map.options.title)
-					)
-					.click(function() {
+				map.element = mountElement(mlist, element("li", {
+					className: 'map item',
+					onclick: function() {
 						me.selectMap(map);
+					}
+				},
+					element("a", {
+						className: 'maptype',
+						title: map.options.title,
+						href: '#',
+						style: { backgroundImage: 'url(' + (map.options.icon || ('images/block_' + worldName + '_' + mapName + '.png')) + ')' },
+						textContent: map.options.title
 					})
-					.data('map', map)
-					.appendTo(mlist);
+				));
 			});
 		});
-		$.each(me.worlds, function(index, world) {
+		Object.entries(me.worlds ?? {}).forEach(([index, world]) => {
 			if(worldsadded[world.name]) {
-				world.element.appendTo(me.worldlist);
+				me.worldlist.append(world.element);
 			}
 		});
-		
-		var playersSection = SidebarUtils.createListSection(me.options['msg-players']);
-		me.playerlist = playersSection.content.addClass('playerlist');
-		playersSection.section.appendTo(panel);
+
+		var playersSection = createListSection(me.options['msg-players']);
+		me.playerlist = playersSection.content;
+		me.playerlist.classList.add('playerlist');
+		panel.append(playersSection.section);
 		me.playerfield = playersSection.legend;
 		me.sidebarSections.push(playersSection);
-		
+
 		function upd() {
 			me.updateSidebarHeight();
 		}
-		$(window).resize(upd);
-		$(dynmap).on('playeradded playerremoved', upd);
+		window.addEventListener('resize', upd);
+		me.on("playeradded", upd);
+		me.on("playerremoved", upd);
 		upd();
-		
+
 		// The Compass
 		if ((!me.nogui) && (!me.nocompass)) {
-			var compass = $('<div/>').
-				addClass('compass');
-			if(L.Browser.mobile)
-				compass.addClass('mobilecompass');
-			
-			compass.appendTo(container);
-		}
-		
-		if(me.options.sidebaropened != 'true') {
-			var hitbar = $('<div/>')
-			.addClass('hitbar')
-			.click(function() {
-				sidebar.toggleClass('pinned');
-			})
-			.appendTo(panel);
+			var compass = element("div", {className: 'compass'});
+			if(matchMedia('(pointer: coarse)').matches)
+				compass.classList.add('mobilecompass');
+
+			container.append(compass);
 		}
 
-		var alertbox = me.alertbox = $('<div/>')
-			.addClass('alertbox')
-			.hide()
-			.appendTo(container);
+		if(me.options.sidebaropened != 'true') {
+			panel.append(element("div", {
+				className: 'hitbar',
+				onclick: function() {
+				sidebar.classList.toggle('pinned');
+			}
+			}));
+		}
+
+		me.alertbox = mountElement(container, element("div", {className: 'alertbox', hidden: true}));
 
 		if((dynmapversion != me.options.coreversion) && (dynmapversion.indexOf("-Dev") < 0)) { // Disable on dev builds
-			me.alertbox
-				.text('Web files are not matched with plugin version: All files need to be same version (' + me.options.dynmapversion + ') - try refreshing browser cache (shift-reload)')
-				.show();
+			me.alertbox.textContent = 'Web files are not matched with plugin version: All files need to be same version (' + me.options.dynmapversion + ') - try refreshing browser cache (shift-reload)';
+			me.alertbox.hidden = false;
 			return;
 		}
 
 		me.selectMap(me.defaultworld.defaultmap);
 
-		var componentstoload = 0;
-		var configset = { };
-		if (!me.nogui) {
-			$.each(me.options.components, function(index, configuration) {
-				if(!configset[configuration.type]) {
-					configset[configuration.type] = [];
-					componentstoload++;
-				}
-				configset[configuration.type].push(configuration);
-			});
+		this.loadComponents();
+	}
+
+	async loadComponents() {
+		const pending = new Set();
+		const groups = new Map();
+		if (!this.nogui) {
+			for (const configuration of this.options.components ?? []) {
+				const type = configuration.type;
+				if (!groups.has(type)) groups.set(type, []);
+				groups.get(type).push(configuration);
+			}
 		}
 
-		var tobeloaded = {};
-		$.each(configset, function(type, configlist) {
-		    tobeloaded[type] = true;
-			loadjs('js/' + type + '.js', function() {
-				var componentconstructor = componentconstructors[type];
-				if (componentconstructor) {
-					$.each(configlist, function(idx, configuration) {
-						me.components.push(new componentconstructor(me, configuration));
-					});
-				} else {
-					// Could not load component. We'll ignore this for the moment.
-				}
-				delete tobeloaded[type];
-				componentstoload--;
-				if (componentstoload == 0) {
-					// Actually start updating once all components are loaded.
-					me.update();
-					setTimeout(function() { me.update(); }, me.options.updaterate);
-				}
-			});
+		const failures = new Set();
+		const available = new Map();
+		const imports = [...groups.keys()].map(async type => {
+			pending.add(type);
+			try {
+				if (!/^[a-zA-Z0-9_-]+$/.test(type)) throw new Error('Invalid component type');
+				const url = builtinComponents.has(type)
+					? new URL('./' + type + '.js', import.meta.url)
+					: new URL('js/' + type + '.js', document.baseURI);
+				const {default: Component} = await import(url);
+				available.set(type, Component);
+			} catch (error) {
+				failures.add(type);
+				console.error('Could not load AirMap component', type, error);
+			} finally {
+				pending.delete(type);
+			}
 		});
-		if (me.nogui) {
-			setTimeout(function() { me.update(); }, me.options.updaterate);
+
+		let timer;
+		await Promise.race([
+			Promise.all(imports),
+			new Promise(resolve => {
+				timer = setTimeout(() => resolve([]), 15000);
+			})
+		]);
+		clearTimeout(timer);
+		for (const type of groups.keys()) {
+			const Component = available.get(type);
+			if (!Component) continue;
+			try {
+				for (const configuration of groups.get(type)) {
+					this.components.push(new Component(this, configuration));
+				}
+			} catch (error) {
+				failures.add(type);
+				console.error('Could not initialize AirMap component', type, error);
+			}
 		}
-		else {
-			setTimeout(function() {
-				$.each(configset, function(type, configlist) {
-					if(tobeloaded[type]) {
-						me.alertbox
-							.text('Error loading js/' + type + '.js')
-							.show();
-					}
-				});
-				if(componentstoload > 0)
-					setTimeout(function() { me.update(); }, me.options.updaterate);
-			}, 15000);
+
+		const unavailable = [...failures, ...pending];
+		if (unavailable.length) {
+			this.alertbox.textContent = 'Could not load components: ' + unavailable.join(', ');
+			this.alertbox.hidden = false;
 		}
-	},
-	updateSidebarHeight: function () {
+		setTimeout(() => this.update(), this.options.updaterate);
+	}
+
+	updateSidebarHeight() {
 		var me = this;
-		
+
 		var minContentHeight = 24;
-		
+
 		var minSectionsHeight = 0;
 		var sectionsHeight = 0;
 		var sectionsHeightWithScrollButtons = 0;
@@ -413,21 +413,21 @@ DynMap.prototype = {
 		// indexes of sections that do not benefit from resizing
 		// because the content size is smaller when shown fully than when shown with scrolling arrows
 		var nonResizeableSections = [];
-		
+
 		// collect size information about all the sections
-		$.each(me.sidebarSections, function (i, section) {
-			var legend = section.legend.outerHeight(true);
-			var content = section.content.scrollHeight();
-			var up = section.upBtn.outerHeight(true);
-			var down = section.downBtn.outerHeight(true);
-			var sectionPadding = section.section.outerHeight(true) - section.section.height();
-			
+		me.sidebarSections.forEach((section, i) => {
+			var legend = outerHeight(section.legend);
+			var content = section.content.scrollHeight;
+			var up = outerHeight(section.upBtn);
+			var down = outerHeight(section.downBtn);
+			var sectionPadding = outerHeight(section.section) - contentHeight(section.section);
+
 			var sHeight = legend + content + sectionPadding;
-			
+
 			sectionsHeight += sHeight;
 			minSectionsHeight += legend + sectionPadding;
 			sectionsHeightWithScrollButtons += sHeight;
-			
+
 			if (content < up + down + minContentHeight) {
 				nonResizeableSections.push(i);
 				minSectionsHeight += content;
@@ -438,71 +438,65 @@ DynMap.prototype = {
 				minSectionsHeight += up + down + minContentHeight;
 			}
 		});
-		var sidebarHeight = me.sidebar.height();
-		
+		var sidebarHeight = contentHeight(me.sidebar);
+
 		// if sidebar is too small, start reducing content size
 		if (sectionsHeight > sidebarHeight && sidebarHeight > minSectionsHeight) {
 			var missingHeight = sectionsHeightWithScrollButtons - sidebarHeight;
-			
-			$.each(me.sidebarSections, function (i, section) {
-				if ($.inArray(i, nonResizeableSections) > -1) {
-					section.upBtn.hide();
-					section.downBtn.hide();
-					section.content.height('auto');
+
+			me.sidebarSections.forEach((section, i) => {
+				if (nonResizeableSections.indexOf(i) > -1) {
+					section.upBtn.hidden = true;
+					section.downBtn.hidden = true;
+					setHeight(section.content, 'auto');
 					return;
 				}
-				
-				section.upBtn.show();
-				section.downBtn.show();
-				
-				var contentHeight = section.content.scrollHeight();
+
+				section.upBtn.hidden = false;
+				section.downBtn.hidden = false;
+
+				var contentHeight = section.content.scrollHeight;
 				// longer sections get resized more aggressively than shorted ones
 				var proportionalMissingHeight =
 					missingHeight
 					* (contentHeight / resizeableContentHeight);
-				section.content.height(contentHeight - proportionalMissingHeight);
+				setHeight(section.content, contentHeight - proportionalMissingHeight);
 			});
 		}
 		else {
-			$.each(me.sidebarSections, function (i, section) {
-				section.upBtn.hide();
-				section.downBtn.hide();
-				section.content.height('auto');
+			me.sidebarSections.forEach((section, i) => {
+				section.upBtn.hidden = true;
+				section.downBtn.hidden = true;
+				setHeight(section.content, 'auto');
 			});
 		}
-		
+
 		if (sidebarHeight < minSectionsHeight) {
 			// screen size makes sidebar smaller than least usable height
 			// fallback to scrollable sidebar
-			me.sidebar.css({
-				'overflow-y': 'scroll',
-				'overflow-x': 'hidden'
-			});
+			Object.assign(me.sidebar.style, {overflowY: 'scroll', overflowX: 'hidden'});
 		}
 		else {
-			me.sidebar.css({
-				'overflow-y': '',
-				'overflow-x': ''
-			});
+			Object.assign(me.sidebar.style, {overflowY: '', overflowX: ''});
 		}
-	},
-	getProjection: function() { return this.maptype.getProjection(); },
-	selectMapAndPan: function(map, location, completed) {
+	}
+
+	getProjection() { return this.maptype.getProjection(); }
+
+	selectMapAndPan(map, location, completed) {
 		if (!map) { throw "Cannot select map " + map; }
 		var me = this;
 
 		if (me.maptype === map) {
 			return;
 		}
-		$(me).trigger('mapchanging');
+		me.emit('mapchanging');
 		var mapWorld = map.options.world;
-		var compass = $('.compass');
-		if (me.maptype) {
-			compass.removeClass('compass_' + me.maptype.options.compassview)
-				.removeClass('compass_' + me.maptype.options.name);
+		var compass = document.querySelector('.compass');
+		if (compass && me.maptype) {
+			compass.classList.remove('compass_' + me.maptype.options.compassview, 'compass_' + me.maptype.options.name);
 		}
-		compass.addClass('compass_' + map.options.compassview)
-			.addClass('compass_' + map.options.name);
+		compass?.classList.add('compass_' + map.options.compassview, 'compass_' + map.options.name);
 		var worldChanged = me.world !== map.options.world;
 		var projectionChanged = (me.maptype && me.maptype.getProjection()) !== (map && map.projection);
 
@@ -543,7 +537,7 @@ DynMap.prototype = {
 				if(mapWorld.lastcenter)
 					centerLocation = mapWorld.lastcenter;
 				else
-					centerLocation = $.extend({ x: 0, y: 64, z: 0 }, mapWorld.center);
+					centerLocation = Object.assign({ x: 0, y: 64, z: 0 }, mapWorld.center);
 				centerPoint = me.getProjection().fromLocationToLatLng(centerLocation);
 			}
 			else {
@@ -555,7 +549,7 @@ DynMap.prototype = {
 				else
 					centerPoint = me.map.getCenter();
 			}
-			me.map.setView(centerPoint, prevzoom, true);
+			me.map.setView(centerPoint, prevzoom, {reset: true});
 		}
 		else {
 			me.map.setZoom(prevzoom);
@@ -563,23 +557,25 @@ DynMap.prototype = {
 		me.map.addLayer(me.maptype);
 
 		if (worldChanged) {
-			$(me).trigger('worldchanged');
+			me.emit('worldchanged');
 		}
-		$(me).trigger('mapchanged');
+		me.emit('mapchanged');
 
-		$('.map', me.worldlist).removeClass('selected');
-		$(map.element).addClass('selected');
+		me.worldlist.querySelectorAll('.map').forEach(node => node.classList.remove('selected'));
+		map.element.classList.add('selected');
 		me.updateBackground();
 
 
 		if (completed) {
 			completed();
 		}
-	},
-	selectMap: function(map, completed) {
+	}
+
+	selectMap(map, completed) {
 		this.selectMapAndPan(map, null, completed);
-	},
-	selectWorldAndPan: function(world, location, completed) {
+	}
+
+	selectWorldAndPan(world, location, completed) {
 		var me = this;
 		if (typeof(world) === 'string') { world = me.worlds[world]; }
 		if (me.world === world) {
@@ -593,11 +589,13 @@ DynMap.prototype = {
 			return;
 		}
 		me.selectMapAndPan(world.defaultmap, location, completed);
-	},
-	selectWorld: function(world, completed) {
+	}
+
+	selectWorld(world, completed) {
 		this.selectWorldAndPan(world, null, completed);
-	},
-	panToLocation: function(location, completed) {
+	}
+
+	panToLocation(location, completed) {
 		var me = this;
 
 		if (location.world) {
@@ -605,22 +603,25 @@ DynMap.prototype = {
 				if(completed) completed();
 			});
 		}
-	},
-	panToLayerPoint: function(point, completed) {
+	}
+
+	panToLayerPoint(point, completed) {
 		var me = this;
 		var latlng = me.map.layerPointToLatLng(point);
-		me.map.panToLatLng(latlng);
+		me.map.panTo(latlng);
 		if (completed) {
 			completed();
 		}
-	},
-	panToLatLng: function(latlng, completed) {
+	}
+
+	panToLatLng(latlng, completed) {
 		this.map.panTo(latlng);
 		if (completed) {
 			completed();
 		}
-	},
-	update: function() {
+	}
+
+	update() {
 		var me = this;
 
 		if (document.visibilityState === "hidden") {
@@ -628,14 +629,15 @@ DynMap.prototype = {
 			return;
 		}
 
-		$(me).trigger('worldupdating');
-		$.getJSON(me.formatUrl('update', { world: me.world.storageid, timestamp: me.lasttimestamp, reqid: me.reqid }), function(update) {
+		const world = me.world;
+		me.emit('worldupdating');
+		requestJson(me.formatUrl('update', {world: world.storageid, timestamp: me.lasttimestamp, reqid: me.reqid}), function(update) {
 				me.reqid++; // Bump request ID always
-				if (!update) {
+				if (me.world !== world || !update) {
 					setTimeout(function() { me.update(); }, me.options.updaterate);
 					return;
 				}
-				me.alertbox.hide();
+				me.alertbox.hidden = true;
 
 				if(update.error) {
 					alert(update.error);
@@ -653,7 +655,7 @@ DynMap.prototype = {
 				    window.location = me.getLink();
 					return;
 				}
-				me.playerfield.text(me.options['msg-players'] + " [" + update.currentcount + "/" + me.options.maxcount + "]");
+				me.playerfield.textContent = me.options['msg-players'] + " [" + update.currentcount + "/" + me.options.maxcount + "]";
 
 				me.servertime = update.servertime;
 				var newserverday = (me.servertime > 23100 || me.servertime < 12900);
@@ -669,7 +671,7 @@ DynMap.prototype = {
 				}
 
 				var newplayers = {};
-				$.each(update.players, function(index, playerUpdate) {
+				(update.players ?? []).forEach((playerUpdate, index) => {
 					var acct = playerUpdate.account;
 					var player = me.players[acct];
 					if (player) {
@@ -691,33 +693,30 @@ DynMap.prototype = {
 					}
 				}
 
-				$.each(update.updates, function(index, update) {
+				(update.updates ?? []).forEach((update, index) => {
 					// Only handle updates that are actually new.
 					if(!me.options.jsonfile || me.lasttimestamp <= update.timestamp) {
-						$(me).trigger('worldupdate', [ update ]);
+						me.emit('worldupdate', update);
 
 						swtch(update.type, {
 							tile: function() {
 								me.maptype.updateNamedTile(update.name, update.timestamp);
 							},
 							playerjoin: function() {
-								$(me).trigger('playerjoin', [ update.playerName ]);
+								me.emit('playerjoin', update.playerName);
 							},
 							playerquit: function() {
-								$(me).trigger('playerquit', [ update.playerName ]);
+								me.emit('playerquit', update.playerName);
 							},
 							component: function() {
-								$(me).trigger('component.' + update.ctype, [ update ]);
+								me.emit('component.' + update.ctype, update);
 							}
 						});
 					}
-					/* remove older messages from chat*/
-					//var timestamp = event.timeStamp;
-					//var divs = $('div[rel]');
-					//divs.filter(function(i){return parseInt(divs[i].attr('rel')) > timestamp+me.options.messagettl;}).remove();
+
 				});
 
-				$(me).trigger('worldupdated', [ update ]);
+				me.emit('worldupdated', update);
 
 				me.lasttimestamp = update.timestamp;
 				me.missedupdates = 0;
@@ -726,16 +725,15 @@ DynMap.prototype = {
 				me.lasttimestamp--;	// Avoid same TS URL
 				me.missedupdates++;
 				if(me.missedupdates > 2) {
-					me.alertbox
-						.text('Could not update map: ' + (statusText || 'Could not connect to server'))
-						.show();
-					$(me).trigger('worldupdatefailed');
+					me.alertbox.textContent = 'Could not update map: ' + (statusText || 'Could not connect to server');
+					me.alertbox.hidden = false;
+					me.emit('worldupdatefailed');
 				}
 				setTimeout(function() { me.update(); }, me.options.updaterate);
-			}
-		);
-	},
-	getTileUrl: function(tileName) {
+			});
+	}
+
+	getTileUrl(tileName) {
 		var me = this;
 		var tile = me.registeredTiles[tileName];
 
@@ -744,8 +742,9 @@ DynMap.prototype = {
 			tile = this.registeredTiles[tileName] = url + escape(me.world.tileid + '/' + tileName);
 		}
 		return tile;
-	},
-	addPlayer: function(update) {
+	}
+
+	addPlayer(update) {
 		var me = this;
 		var player = me.players[update.account] = {
 				name: update.name,
@@ -756,95 +755,97 @@ DynMap.prototype = {
 				sort: update.sort
 		};
 
-		$(me).trigger('playeradded', [ player ]);
+		me.emit('playeradded', player);
 
 		// Create the player-menu-item.
 		var playerIconContainer;
-		var menuitem = player.menuitem = $('<li/>')
-			.addClass('player')
-			.append(playerIconContainer = $('<span/>')
-				.addClass('playerIcon')
-				.append($('<img/>').attr({ src: 'images/player_face.png' }))
-				.attr({ title: 'Follow player' })
-				.click(function() {
-					var follow = player !== me.followingPlayer;
-					me.followPlayer(follow ? player : null);
-				})
-			)
-			.append(player.menuname = $('<a/>')
-				.attr({
-					href: '#',
-					title: 'Center on player'
-				})
-				.append(player.name)
-			)
-			.click(function(e) {
+		var menuitem = player.menuitem = element("li", {
+			className: 'player',
+			onclick: function(e) {
 				if (me.followingPlayer !== player) {
 					me.followPlayer(null);
 				}
 				me.panToLocation(player.location);
-			});
-		player.menuname.data('sort', player.sort);
+			}
+		},
+			playerIconContainer = element("span", {
+				className: 'playerIcon',
+				title: 'Follow player',
+				onclick: function() {
+					var follow = player !== me.followingPlayer;
+					me.followPlayer(follow ? player : null);
+				}
+			},
+				element("img", {src: 'images/player_face.png'})
+			),
+			player.menuname = element("a", {href: '#', title: 'Center on player'},
+				htmlFragment(player.name)
+			)
+		);
+		player.menuname.dataset.sort = player.sort;
 		// Inject into playerlist alphabetically
-		var firstNodeAfter = me.playerlist.children().filter(function() {
-		    var itm = $('a', this);
-			var sort = itm.data('sort');
+		var firstNodeAfter = [...me.playerlist.children].find(item => {
+			var itm = item.querySelector('a');
+			var sort = Number(itm.dataset.sort);
 		    if (sort > player.sort) return true;
 		    if (sort < player.sort) return false;
-			return (itm.text().toLowerCase() > player.menuname.text().toLowerCase());
-		}).eq(0);
-		if (firstNodeAfter.length > 0) {
+			return (itm.textContent.toLowerCase() > player.menuname.textContent.toLowerCase());
+		});
+		if (firstNodeAfter) {
 			firstNodeAfter.before(menuitem);
 		} else {
-			menuitem.appendTo(me.playerlist);
+			me.playerlist.append(menuitem);
 		}
 		if (me.options.showplayerfacesinmenu) {
-			getMinecraftHead(player.account, 16, function(head) {
-				$('img', playerIconContainer).remove();
-				$(head).appendTo(playerIconContainer);
+			getMinecraftHead(me, player.account, 16, function(head) {
+				playerIconContainer.querySelectorAll('img').forEach(node => node.remove());
+				playerIconContainer.append(head);
 			});
 		}
-	},
-	updatePlayer: function(player, update) {
+	}
+
+	updatePlayer(player, update) {
 		var me = this;
 		var location = player.location = new Location(me.worlds[update.world], parseFloat(update.x), parseFloat(update.y), parseFloat(update.z));
 		player.health = update.health;
 		player.armor = update.armor;
 		player.name = update.name;
 
-		$(me).trigger('playerupdated', [ player ]);
+		me.emit('playerupdated', player);
 
-		if (player.menuname && (player.menuname.html() != player.name)) {
-		    player.menuname.html(player.name);
+		if (player.menuname && (player.menuname.innerHTML != player.name)) {
+		    player.menuname.innerHTML = player.name;
 		}
-		
+
 		// Update menuitem.
 		if(me.options.grayplayerswhenhidden)
-			player.menuitem.toggleClass('otherworld', me.world !== location.world);
+			player.menuitem.classList.toggle('otherworld', me.world !== location.world);
 
 		if (player === me.followingPlayer) {
 			// Follow the updated player.
 			me.panToLocation(player.location);
 		}
-	},
-	removePlayer: function(player) {
+	}
+
+	removePlayer(player) {
 		var me = this;
 
 		delete me.players[player.account];
 
-		$(me).trigger('playerremoved', [ player ]);
+		me.emit('playerremoved', player);
 
 		// Remove menu item.
 		player.menuitem.remove();
-	},
-	followPlayer: function(player) {
+	}
+
+	followPlayer(player) {
 		var me = this;
-		$('.following', me.playerlist).removeClass('following');
+		me.playerlist.querySelectorAll('.following').forEach(node => node.classList.remove('following'));
 
 		if(player) {
 			if(!player.location.world)
 				return;
-			$(player.menuitem).addClass('following');
+			player.menuitem.classList.add('following');
 			me.panToLocation(player.location, function() {
 				if(me.options.followmap && me.world) {
 					var pmap = me.world.maps[me.options.followmap];
@@ -856,8 +857,9 @@ DynMap.prototype = {
 			});
 		}
 		me.followingPlayer = player;
-	},
-	updateBackground: function() {
+	}
+
+	updateBackground() {
 		var me = this;
 		var col = "#000000";
 		if(me.serverday) {
@@ -872,10 +874,11 @@ DynMap.prototype = {
 			else if(me.maptype.options.background)
 				col = me.maptype.options.background;
 		}
-		$('.map').css('background', col);
-		$('.leaflet-tile').css('background', col);
-	},
-	getParameterByName: function(name) {
+		document.querySelectorAll('.map').forEach(node => node.style.setProperty('background', col));
+		document.querySelectorAll('.leaflet-tile').forEach(node => node.style.setProperty('background', col));
+	}
+
+	getParameterByName(name) {
 		name = name.replace(/[\[]/,"\\\[").replace(/[\]]/,"\\\]");
 		var regexS = "[\\?&]"+name+"=([^&#]*)";
 		var regex = new RegExp( regexS );
@@ -884,8 +887,9 @@ DynMap.prototype = {
 			return "";
 		else
 			return decodeURIComponent(results[1].replace(/\+/g, " "));
-	},
-	getIntParameterByName: function(name) {
+	}
+
+	getIntParameterByName(name) {
 		var v = this.getParameterByName(name);
 		if(v != "") {
 			v = parseInt(v, 10);
@@ -894,8 +898,9 @@ DynMap.prototype = {
 				}
 		}
 		return null;
-	},
-	getBoolParameterByName: function(name) {
+	}
+
+	getBoolParameterByName(name) {
 		var v = this.getParameterByName(name);
 		if(v != "") {
 			if(v == "true")
@@ -904,18 +909,14 @@ DynMap.prototype = {
 				return false;
 		}
 		return null;
-	},
+	}
 
-	layersetlist: [],
-
-	addToLayerSelector: function(layer, name, priority) {
+	addToLayerSelector(layer, name, priority) {
 		var me = this;
 
 		if(me.options.showlayercontrol != "false" && (!me.layercontrol)) {
-			me.layercontrol = new DynmapLayerControl();
-			if(me.options.showlayercontrol == "pinned")
-				me.layercontrol.options.collapsed = false;
-			map.addControl(me.layercontrol);
+			me.layercontrol = new DynmapLayerControl(me.options.showlayercontrol !== "pinned");
+			me.map.addControl(me.layercontrol);
 		}
 
 		var i;
@@ -943,8 +944,9 @@ DynMap.prototype = {
 				me.layercontrol.addOverlay(me.layersetlist[i].layer, me.layersetlist[i].name, i);
 			}
 		}
-	},
-	removeFromLayerSelector: function(layer) {
+	}
+
+	removeFromLayerSelector(layer) {
 		var me = this;
 		var i;
 		for(i = 0; i < me.layersetlist.length; i++) {
@@ -955,8 +957,9 @@ DynMap.prototype = {
 				break;
 			}
 		}
-	},
-	getLink: function() {
+	}
+
+	getLink() {
 		var me = this;
 		var url = window.location.pathname;
 		var center = me.maptype.getProjection().fromLatLngToLocation(me.map.getCenter(), 64);
@@ -967,13 +970,15 @@ DynMap.prototype = {
 			url = url + "?worldname=" + me.world.name + "&mapname=" + me.maptype.options.name + "&zoom=" + me.map.getZoom() + "&x=" +
 				Math.round(center.x) + "&y=" + Math.round(center.y) + "&z=" + Math.round(center.z);
 		return url;
-	},
-	saveURL : function() {
+	}
+
+	saveURL() {
 		if(window.location.href.indexOf('?') > 0) {
 			document.cookie="dynmapurl=" + escape(window.location);
 		}
-	},
-	checkForSavedURL : function() {
+	}
+
+	checkForSavedURL() {
 		var i,x,y,ourcookies=document.cookie.split(";");
 		for (i=0;i<ourcookies.length;i++) {
   			x=ourcookies[i].substr(0,ourcookies[i].indexOf("="));
@@ -990,4 +995,4 @@ DynMap.prototype = {
 		}
 		return false;
     }
-};
+}

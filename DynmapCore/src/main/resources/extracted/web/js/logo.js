@@ -1,47 +1,31 @@
-componentconstructors['logo'] = function(dynmap, configuration) {
-	
-	var Logo = L.Control.extend({
-		onAdd: function(map) {
-			this._container = L.DomUtil.create('div', 'leaflet-control-attribution');
-			this._map = map;
-			this._update();
-			return this._container;
-		},
-	
-		getPosition: function() {
-			if(configuration.position == 'top-left')
-				return 'topleft';
-			else if(configuration.position == 'top-right')
-				return 'topright';
-			else if(configuration.position == 'bottom-left')
-				return 'bottomleft';
-			else
-				return 'bottomright';
-		},
-	
-		getContainer: function() {
-			return this._container;
-		},
-	
-		_update: function() {
-			if (!this._map) return;
-			var c = this._container;
-			if (configuration.linkurl) {
-				c = $('<a/>').attr('href', configuration.linkurl).appendTo(c)[0];
-			}
-			if (configuration.logourl) {
-				$(c).append($('<img/>').attr('src', configuration.logourl).attr('alt', configuration.text).appendTo(c)[0]);
-			} else {
-				$(c).text(configuration.text);
-			}
+import {Control} from './vendor/leaflet/src/Leaflet.js';
+import {element} from './dom.js';
+
+export default class Logo extends Control {
+	#configuration;
+
+	constructor(dynmap, configuration) {
+		const positions = {
+			'top-left': 'topleft',
+			'top-right': 'topright',
+			'bottom-left': 'bottomleft'
+		};
+		super({position: positions[configuration.position] ?? 'bottomright'});
+		this.#configuration = configuration;
+
+		const map = dynmap.map;
+		map.options.attributionControl = false;
+		if (map.attributionControl) {
+			map.removeControl(map.attributionControl);
+			map.attributionControl = null;
 		}
-	});
-	
-	dynmap.map.options.attributionControl = false;
-	if (dynmap.map.attributionControl) {
-		dynmap.map.removeControl(dynmap.map.attributionControl);
-		dynmap.map.attributionControl = null;
+		this.addTo(map);
 	}
-	var l = new Logo();
-	dynmap.map.addControl(l);
-};
+
+	onAdd() {
+		const {linkurl, logourl, text} = this.#configuration;
+		const content = logourl ? element('img', {src: logourl, alt: text}) : text ?? '';
+		return element('div', {className: 'leaflet-control-attribution'},
+			linkurl ? element('a', {href: linkurl}, content) : content);
+	}
+}

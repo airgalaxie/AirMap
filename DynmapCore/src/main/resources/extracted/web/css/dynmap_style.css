@@ -1000,3 +1000,12 @@
 	background-image: url(images/link.png);
 	}
 
+
+/* These controls use the hidden attribute while laying out the sidebar. */
+.dynmap [hidden] {
+    display: none !important;
+}
+
+.panel .scrollup, .panel .scrolldown {
+    touch-action: none;
+}

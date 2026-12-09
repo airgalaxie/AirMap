@@ -450,6 +450,40 @@ In generated live-data URLs, `{world}` is a transport placeholder
 supplied by Dynmap. External rules should pass it through unchanged and
 must not assume that it is the public canonical registry ID.
 
+### Managed web entry and local customization
+
+With `update-webpath-files: true`, AirMap installs its bundled `index.html`
+in the configured `webpath`. It publishes the versioned module tree first,
+then replaces the HTML entry. Revalidate `index.html` and `standalone/config.js` on external servers
+and reverse proxies. The generated `js/system-<hash>/` URLs can be cached
+because each release of the complete module tree has its own path. Serve
+`.js` as JavaScript, including when the UI is accessed below a URL prefix.
+
+On the first managed web upgrade, AirMap renames the entire previous
+`js/` directory to `old_js/` and installs the new module tree in a fresh
+`js/` directory. If a backup already exists, AirMap uses the next free
+name, such as `old_js.1/`. The server log records the backup path. AirMap
+keeps these directories and skips the rename on subsequent starts.
+Restore any local client components you still use from the backup to
+`js/` after adapting them to the module interface below.
+
+Existing HTML and retired system assets are saved under `web-backups/` in
+the AirMap data directory. When the data directory is inside the web root,
+AirMap uses a sibling directory outside the web root. Move custom styles
+from an old HTML entry to `css/override.css`, which AirMap loads and preserves.
+The generated `standalone/config.js` still receives URL settings from
+`configuration.yaml`.
+
+Custom client components retain their `js/<type>.js` location and
+configuration type. They now export a default class with a
+`constructor(dynmap, configuration)`. Components use
+`dynmap.addEventListener(name, handler)` and read the payload from
+`event.detail`. The built-in `airmap:created` event on `document` exposes
+the newly constructed map client through `event.detail`. For deployments
+with automatic web file updates disabled, deploy the complete bundled web
+tree and managed entry together, preserving the local stylesheet,
+custom modules and generated configuration.
+
 ## Internal Webserver Storage Endpoints
 
 The internal Java webserver still serves normal web assets directly from

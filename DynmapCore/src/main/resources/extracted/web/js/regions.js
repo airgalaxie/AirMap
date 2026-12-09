@@ -1,3 +1,5 @@
-componentconstructors['regions'] = function(dynmap, configuration) {
+export default class Regions {
+	constructor(dynmap, configuration) {
 
+	}
 }
