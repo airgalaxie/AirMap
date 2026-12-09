@@ -275,6 +275,10 @@ public class StaticFileWebServer {
                 Headers headers = exchange.getResponseHeaders();
                 headers.set("Content-Type", contentType(file));
                 headers.set("X-Content-Type-Options", "nosniff");
+                Path relative = (allowSymlinks ? normalizedWebRoot : realWebRoot).relativize(file);
+                if (relative.equals(Path.of("index.html")) || relative.equals(Path.of("standalone/config.js"))) {
+                    headers.set("Cache-Control", "no-cache");
+                }
                 long length = Files.size(file);
                 exchange.sendResponseHeaders(200, "HEAD".equals(exchange.getRequestMethod()) ? -1 : length);
                 if (!"HEAD".equals(exchange.getRequestMethod())) {

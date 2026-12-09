@@ -1,368 +1,154 @@
-var DynmapProjection = L.Class.extend({
-	initialize: function(options) {
-		L.Util.setOptions(this, options);
-	},
-	fromLocationToLatLng: function(location) {
-		throw "fromLocationToLatLng not implemented";
-	},
-	fromLatLngToLocation: function(location) {
-		return null;
-	}
-});
+import {LayersControl, TileLayer} from './vendor/leaflet/src/Leaflet.js';
 
-if (!Array.prototype.indexOf) { // polyfill for IE < 9
-	    Array.prototype.indexOf = function (searchElement /*, fromIndex */ ) {
-	        "use strict";
-	        if (this === void 0 || this === null) {
-	            throw new TypeError();
-	        }
-	        var t = Object(this);
-	        var len = t.length >>> 0;
-	        if (len === 0) {
-	            return -1;
-	        }
-	        var n = 0;
-	        if (arguments.length > 0) {
-	            n = Number(arguments[1]);
-	            if (n !== n) { // shortcut for verifying if it's NaN
-	                n = 0;
-	            } else if (n !== 0 && n !== (1 / 0) && n !== -(1 / 0)) {
-	                n = (n > 0 || -1) * Math.floor(Math.abs(n));
-	            }
-	        }
-	        if (n >= len) {
-	            return -1;
-	        }
-	        var k = n >= 0 ? n : Math.max(len - Math.abs(n), 0);
-	        for (; k < len; k++) {
-	            if (k in t && t[k] === searchElement) {
-	                return k;
-	            }
-	        }
-	        return -1;
-	    }
+export class DynmapLayerControl extends LayersControl {
+	constructor(collapsed) {
+		const positions = new WeakMap();
+		super({}, {}, {
+			position: 'topleft',
+			collapsed,
+			sortLayers: true,
+			sortFunction: (left, right) => positions.get(left) - positions.get(right)
+		});
+		this.positions = positions;
+	}
+
+	addOverlay(layer, name, position) {
+		this.positions.set(layer, position);
+		return super.addOverlay(layer, name);
+	}
 }
 
-var DynmapLayerControl = L.Control.Layers.extend({
-	getPosition: function() {
-		return 'topleft';
-	},
-	
-	// Function override to include pos
-	addOverlay: function(layer, name, pos) {
-		this._addLayer(layer, name, true, pos);
-		this._update();
-		return this;
-	},
-	
-	// Function override to order layers by pos
-	_addLayer: function (layer, name, overlay, pos) {
-		var id = L.stamp(layer);
+export class DynmapTileLayer extends TileLayer {
+	#namedTiles = new Map();
+	#entries = new WeakMap();
+	#queue = new Set();
+	#loading = new Set();
+	#scheduled = false;
 
-		this._layers[pos] = {
-			layer: layer,
-			name: name,
-			overlay: overlay,
-			id: id
-		};
+	constructor(options) {
+		super('', options);
+		this.on('tileunload tileabort', ({tile}) => this.#discard(tile));
+	}
 
-		if (this.options.autoZIndex && layer.setZIndex) {
-			this._lastZIndex++;
-			layer.setZIndex(this._lastZIndex);
+	createTile(coords, done) {
+		const tile = document.createElement('img');
+		tile.alt = '';
+		tile.setAttribute('role', 'presentation');
+		if (this.options.crossOrigin || this.options.crossOrigin === '') {
+			tile.crossOrigin = this.options.crossOrigin === true ? '' : this.options.crossOrigin;
+		}
+		if (typeof this.options.referrerPolicy === 'string') {
+			tile.referrerPolicy = this.options.referrerPolicy;
+		}
+		const name = this.getTileName(coords);
+		const entry = {tile, name, url: this.#tileUrl(name), done};
+		this.#entries.set(tile, entry);
+		let entries = this.#namedTiles.get(name);
+		if (!entries) {
+			entries = new Set();
+			this.#namedTiles.set(name, entries);
+		}
+		entries.add(entry);
+		tile.addEventListener('load', () => this.#complete(entry));
+		tile.addEventListener('error', event => this.#complete(entry, event));
+		this.#queue.add(entry);
+		this.#load();
+		return tile;
+	}
+
+	#discard(tile) {
+		const entry = this.#entries.get(tile);
+		if (!entry) return;
+		const entries = this.#namedTiles.get(entry.name);
+		entries.delete(entry);
+		if (!entries.size) this.#namedTiles.delete(entry.name);
+		this.#entries.delete(tile);
+		this.#queue.delete(entry);
+		this.#loading.delete(entry);
+		this.#scheduleLoad();
+	}
+
+	#scheduleLoad() {
+		if (this.#scheduled) return;
+		this.#scheduled = true;
+		queueMicrotask(() => {
+			this.#scheduled = false;
+			this.#load();
+		});
+	}
+
+	#load() {
+		for (const entry of this.#queue) {
+			if (this.#loading.size >= 5) break;
+			if (this.#loading.has(entry)) continue;
+			this.#queue.delete(entry);
+			this.#loading.add(entry);
+			entry.tile.src = entry.url;
 		}
 	}
-});
 
-
-var DynmapTileLayer = L.TileLayer.extend({
-	_namedTiles: null,
-	_cachedTileUrls: null,
-	_loadQueue: null,
-	_loadingTiles: null,
-
-	initialize: function() {
-		this._namedTiles = {};
-		this._cachedTileUrls = {};
-		this._loadQueue = [];
-		this._loadingTiles = [];
-	},
-
-	createTile: function(coords, done) {
-		var me = this,
-			tile = document.createElement('img');
-
-  		if (this.options.crossOrigin || this.options.crossOrigin === '') {
-  			tile.crossOrigin = this.options.crossOrigin === true ? '' : this.options.crossOrigin;
-  		}
-
-  		tile.alt = '';
-  		tile.setAttribute('role', 'presentation');
-
-  		//Dynmap - Tile names
-  		tile.tileName = this.getTileName(coords);
-  		this._namedTiles[tile.tileName] = tile;
-
-		tile.onload = function() {
-			me._tileOnLoad(done, tile);
-
-			//Dynmap - Update load queue
-			me._loadingTiles.splice(me._loadingTiles.indexOf(tile), 1);
-			me._tickLoadQueue();
-		};
-
-		tile.onerror = function() {
-			me._tileOnError(done, tile);
-
-			//Dynmap - Update load queue
-			me._loadingTiles.splice(me._loadingTiles.indexOf(tile), 1);
-			me._tickLoadQueue();
-		};
-
-		//Dynmap - Queue for loading
-		tile.url = this.getTileUrl(coords);
-		this._loadQueue.push(tile);
-		this._tickLoadQueue();
-
-		return tile;
-	},
-
-	_abortLoading: function() {
-		var tile;
-
-		for (var i in this._tiles) {
-			if (!Object.prototype.hasOwnProperty.call(this._tiles, i)) {
-				continue;
-			}
-
-			tile = this._tiles[i];
-
-			//Dynmap - remove namedTiles entry
-			if (tile.coords.z !== this._tileZoom) {
-				if (tile.loaded && tile.el && tile.el.tileName) {
-					delete this._namedTiles[tile.el.tileName];
-				}
-
-				if(this._loadQueue.indexOf(tile.el) > -1) {
-					this._loadQueue.splice(this._loadQueue.indexOf(tile.el), 1);
-				}
-
-				if(this._loadingTiles.indexOf(tile.el) > -1) {
-					this._loadingTiles.splice(this._loadingTiles.indexOf(tile.el), 1);
-				}
-			}
+	#complete(entry, error) {
+		if (!this.#loading.delete(entry)) return;
+		const {tile, done} = entry;
+		if (error && this.options.errorTileUrl && !this.#queue.has(entry)) {
+			tile.src = this.options.errorTileUrl;
 		}
+		entry.done = null;
+		done?.(error ?? null, tile);
+		this.#scheduleLoad();
+	}
 
-		L.TileLayer.prototype._abortLoading.call(this);
-	},
+	#tileUrl(name, timestamp = this.options.dynmap.inittime) {
+		const url = this.options.dynmap.getTileUrl(name);
+		if (timestamp === undefined) return url;
+		return url + (url.includes('?') ? '&' : '?') + 'timestamp=' + timestamp;
+	}
 
-	_removeTile: function(key) {
-		var tile = this._tiles[key];
-
-		if (!tile) {
-			return;
+	updateNamedTile(name, timestamp) {
+		const entries = this.#namedTiles.get(name);
+		if (!entries) return;
+		const url = this.#tileUrl(name, timestamp);
+		for (const entry of entries) {
+			entry.url = url;
+			this.#queue.add(entry);
 		}
+		this.#load();
+	}
 
-		//Dynmap - remove namedTiles entry
-		var tileName = tile.el.tileName;
-
-		if (tileName) {
-			delete this._namedTiles[tileName];
-		}
-
-		//Dynmap - remove from load queue
-		if(this._loadingTiles.indexOf(tile.el) > -1) {
-			this._loadingTiles.splice(this._loadingTiles.indexOf(tile.el), 1);
-		}
-
-		if(this._loadQueue.indexOf(tile.el) > -1) {
-			this._loadQueue.splice(this._loadQueue.indexOf(tile.el), 1);
-		}
-
-		tile.el.onerror = null;
-		tile.el.onload = null;
-
-		L.TileLayer.prototype._removeTile.call(this, key);
-	},
-
-	getTileUrl: function(coords, timestamp) {
-		return this.getTileUrlFromName(this.getTileName(coords), timestamp);
-	},
-
-	getTileUrlFromName(tileName, timestamp) {
-		var url = this._cachedTileUrls[tileName];
-
-		if (!url) {
-			this._cachedTileUrls[tileName] = url = this.options.dynmap.getTileUrl(tileName);
-		}
-		if (typeof timestamp === 'undefined') {
-		   timestamp = this.options.dynmap.inittime
-		}
-		if(typeof timestamp !== 'undefined') {
-			url += (url.indexOf('?') === -1 ? '?timestamp=' + timestamp : '&timestamp=' + timestamp);
-		}
-
-		return url;
-	},
-
-	getProjection: function() {
+	getProjection() {
 		return this.projection;
-	},
+	}
 
-	_tickLoadQueue: function() {
-		if (this._loadingTiles.length > 4) {
-			return;
-		}
-
-		var next = this._loadQueue.shift();
-
-		if (!next) {
-			return;
-		}
-
-		this._loadingTiles.push(next);
-		next.src = next.url;
-	},
-
-	getTileName: function(coords) {
-		throw "getTileName not implemented";
-	},
-
-	updateNamedTile: function(name, timestamp) {
-		var tile = this._namedTiles[name];
-
-		if (tile) {
-			tile.url = this.getTileUrlFromName(name, timestamp);
-			this._loadQueue.push(tile);
-			this._tickLoadQueue();
-		}
-	},
-
-	// Some helper functions.
-	zoomprefix: function(amount) {
-		return ' zzzzzzzzzzzzzzzzzzzzzzzzzz'.substr(0, amount);
-	},
-
-	getTileInfo: function(coords) {
-		// zoom: max zoomed in = this.options.maxZoom, max zoomed out = 0
-		// izoom: max zoomed in = 0, max zoomed out = this.options.maxZoom
-		// zoomoutlevel: izoom < mapzoomin -> 0, else -> izoom - mapzoomin (which ranges from 0 till mapzoomout)
-		var izoom = this._getZoomForUrl(),
-			zoomoutlevel = Math.max(0, izoom - this.options.mapzoomin),
-			scale = 1 << zoomoutlevel,
-			x = scale * coords.x,
-			y = scale * coords.y;
-
+	getTileInfo(coords) {
+		const invertedZoom = this._getZoomForUrl(coords.z);
+		const zoomoutlevel = Math.max(0, invertedZoom - this.options.mapzoomin);
+		const scale = 1 << zoomoutlevel;
+		const x = scale * coords.x;
+		const y = scale * coords.y;
 		return {
 			prefix: this.options.prefix,
-			nightday: (this.options.nightandday && this.options.dynmap.serverday) ? '_day' : '',
+			nightday: this.options.nightandday && this.options.dynmap.serverday ? '_day' : '',
 			scaledx: x >> 5,
 			scaledy: y >> 5,
 			zoom: this.zoomprefix(zoomoutlevel),
-			zoomprefix: (zoomoutlevel==0)?"":(this.zoomprefix(zoomoutlevel)+"_"),
-			x: x,
-			y: y,
+			x,
+			y,
 			fmt: this.options['image-format'] || 'png'
 		};
 	}
-});
-
-function loadjs(url, completed) {
-	var script = document.createElement('script');
-	script.setAttribute('src', url);
-	script.setAttribute('type', 'application/javascript');
-	script.async = true;
-	var isloaded = false;
-	script.onload = function() {
-		if (isloaded) { return; }
-		isloaded = true;
-		completed();
-	};
-
-	// Hack for IE, don't know whether this still applies to IE9.
-	script.onreadystatechange = function() {
-		if (script.readyState == 'loaded' || script.readyState == 'complete')
-			script.onload();
-	};
-	(document.head || document.getElementsByTagName('head')[0]).appendChild(script);
 }
 
-function loadcss(url, completed) {
-	var link = document.createElement('link');
-	link.setAttribute('href', url);
-	link.setAttribute('rel', 'stylesheet');
-	var isloaded = false;
-	if (completed) {
-		link.onload = function() {
-			if (isloaded) { return; }
-			isloaded = true;
-			completed();
-		};
+export function swtch(value, options, fallback = () => {}) {
+	return (Object.hasOwn(options, value) ? options[value] : fallback)(value);
+}
 
-		// Hack for IE, don't know whether this still applies to IE9.
-		link.onreadystatechange = function() {
-			link.onload();
-		};
+export class Location {
+	constructor(world, x, y, z) {
+		Object.assign(this, {world, x, y, z});
 	}
-
-	(document.head || document.getElementsByTagName('head')[0]).appendChild(link);
 }
 
-function splitArgs(s) {
-	var r = s.split(' ');
-	delete arguments[0];
-	var obj = {};
-	var index = 0;
-	$.each(arguments, function(argumentIndex, argument) {
-		if (!argumentIndex) { return; }
-		var value = r[argumentIndex-1];
-		obj[argument] = value;
-	});
-	return obj;
-}
-
-function swtch(value, options, defaultOption) {
-	return (options[value] || defaultOption || function(){})(value);
-}
-(function( $ ){
-	$.fn.scrollHeight = function(height) {
-		return this[0].scrollHeight;
-	};
-})($);
-
-function Location(world, x, y, z) {
-	this.world = world;
-	this.x = x;
-	this.y = y;
-	this.z = z;
-}
-
-function namedReplace(str, obj)
-{
-	var startIndex = 0;
-	var result = '';
-	while(true) {
-		var variableBegin = str.indexOf('{', startIndex);
-		var variableEnd = str.indexOf('}', variableBegin+1);
-		if (variableBegin < 0 || variableEnd < 0) {
-			result += str.substr(startIndex);
-			break;
-		}
-		if (variableBegin < variableEnd) {
-			var variableName = str.substring(variableBegin+1, variableEnd);
-			result += str.substring(startIndex, variableBegin);
-			result += obj[variableName];
-		} else /* found '{}' */ {
-			result += str.substring(startIndex, variableBegin-1);
-			result += '';
-		}
-		startIndex = variableEnd+1;
-	}
-	return result;
-}
-
-function concatURL(base, addition) {
-	if(base.indexOf('?') >= 0)
-		return base + escape(addition);
-	
-	return base + addition;
+export function concatURL(base, addition) {
+	// PHP storage URLs receive the legacy escaped path in a query parameter.
+	return base.includes('?') ? base + escape(addition) : base + addition;
 }

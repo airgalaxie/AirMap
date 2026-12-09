@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.shadow)
     id("dynmap.java-conventions")
@@ -29,18 +31,18 @@ tasks.test {
 
 tasks {
     processResources {
-        val jqueryVersion = libs.versions.jquery.get()
-        val jqueryAsset = layout.projectDirectory.file(
-            "src/main/resources/extracted/web/js/jquery-$jqueryVersion.js"
-        )
-        doFirst {
-            val asset = jqueryAsset.asFile
-            check(asset.isFile && asset.useLines { lines ->
-                lines.take(5).any { it.trim() == "* jQuery JavaScript Library v$jqueryVersion" }
-            }) {
-                "Expected the full jQuery $jqueryVersion distribution at ${asset.path}"
-            }
+        val webRoot = layout.projectDirectory.dir("src/main/resources/extracted/web")
+        val webAssets = MessageDigest.getInstance("SHA-256")
+        val webInputs = webRoot.asFileTree.matching { include("js/**", "css/**", "index.html") }
+        val versionInputs = listOf(project.version, rootProject.ext.get("buildNumber"), rootProject.ext.get("airMapVersion"))
+        webAssets.update(versionInputs.joinToString("\u0000").toByteArray())
+        webInputs.files.sortedBy { it.relativeTo(webRoot.asFile).invariantSeparatorsPath }.forEach { file ->
+            val relativePath = file.relativeTo(webRoot.asFile).invariantSeparatorsPath
+            webAssets.update("\u0000$relativePath\u0000".toByteArray())
+            webAssets.update(MessageDigest.getInstance("SHA-256").digest(file.readBytes()))
         }
+        val webAssetId = webAssets.digest().joinToString("") { "%02x".format(it) }
+        inputs.files(webInputs)
 
         val resourceProperties = mapOf(
             "buildnumber" to rootProject.ext.get("buildNumber").toString(),
@@ -48,7 +50,7 @@ tasks {
             "minecraftversion" to libs.versions.minecraft.get(),
             "minecraftcompatible" to libs.versions.minecraftRuntime.get(),
             "mariadbdriverversion" to libs.versions.mariadbJavaClient.get(),
-            "jqueryversion" to jqueryVersion,
+            "webassets" to webAssetId,
             "revision" to rootProject.ext.get("revision").toString(),
             "version" to project.version.toString()
         )
@@ -66,12 +68,20 @@ tasks {
             "lightings.yaml",
             "perspectives.yaml",
             "shaders.yaml",
-            "extracted/web/version.js",
+            "extracted/web/js/version.js",
             "extracted/web/index.html"
                 )) {
             // replace version and mcversion
             expand(resourceProperties)
         }
+
+        eachFile {
+            val prefix = "extracted/web/js/"
+            if (path.startsWith(prefix)) {
+                path = prefix + "system-$webAssetId/" + path.removePrefix(prefix)
+            }
+        }
+        includeEmptyDirs = false
     }
 
     jar {

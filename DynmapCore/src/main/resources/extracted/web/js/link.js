@@ -1,49 +1,22 @@
-componentconstructors['link'] = function(dynmap, configuration) {
+import {Control, DomEvent} from './vendor/leaflet/src/Leaflet.js';
+import {element} from './dom.js';
 
-  var dynmapLink = L.Control.extend({
-		options: { position: 'bottomleft' },
+export default class Link extends Control {
+	#dynmap;
 
-	onAdd: function(map) {
-		this._map = map;
-		this._container = L.DomUtil.create('div', 'dynmap-link');
-
-		this._linkButton = this._createButton(
-				'Link', 'dynmap-link-button', this._follow, this);
-
-		this._container.appendChild(this._linkButton);
-		return this._container;
-	},
-
-	getContainer: function() {
-		return this._container;
-	},
-
-	getPosition: function() {
-		return this.options.position;
-	},
-
-	_createButton: function(title, className, fn, context) {
-		var link = document.createElement('a');
-		link.href = '#';
-		link.title = title;
-		link.className = className;
-		link.onmouseover = function() {
-			link.href = dynmap.getLink();
-		};
-
-		L.DomEvent.disableClickPropagation(link);
-		L.DomEvent.addListener(link, 'click', L.DomEvent.preventDefault);
-		L.DomEvent.addListener(link, 'click', fn, context);
-
-		return link;
-	},
-
-	_follow: function() {
-		var url = dynmap.getLink();
-		window.location = url;
+	constructor(dynmap) {
+		super({position: 'bottomleft'});
+		this.#dynmap = dynmap;
+		this.addTo(dynmap.map);
 	}
-  });
 
-	var link = new dynmapLink();
-	dynmap.map.addControl(link);
-};
+	onAdd() {
+		const link = element('a', {href: '#', title: 'Link', className: 'dynmap-link-button'});
+		const updateHref = () => { link.href = this.#dynmap.getLink(); };
+		link.addEventListener('pointerenter', updateHref);
+		link.addEventListener('focus', updateHref);
+		link.addEventListener('click', updateHref);
+		DomEvent.disableClickPropagation(link);
+		return element('div', {className: 'dynmap-link'}, link);
+	}
+}

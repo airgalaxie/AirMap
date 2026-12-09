@@ -1,7 +1,6 @@
 package org.dynmap;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -185,80 +184,32 @@ private static class FileToWrite {
     }
         
     private void generateConfigJS(DynmapCore core) {
-        // configuration: 'standalone/dynmap_config.json?_={timestamp}',
-        // update: 'standalone/dynmap_{world}.json?_={timestamp}',
-        // sendmessage: 'standalone/sendmessage.php',
-        // register: 'standalone/register.php',
-        // tiles : 'tiles/',
-        // markers : 'tiles/'
-
-        // configuration: 'standalone/configuration.php',
-        // update: 'standalone/update.php?world={world}&ts={timestamp}',
-        // sendmessage: 'standalone/sendmessage.php',
-        // register: 'standalone/register.php',
-        // tiles : 'standalone/tiles.php?tile=',
-        // markers : 'standalone/markers.php?marker='
-        
         MapStorage store = core.getDefaultMapStorage();
-        
-        StringBuilder sb = new StringBuilder();
-        sb.append("var config = {\n");
-        sb.append(" url : {\n");
-        /* Get configuration URL */
-        sb.append("  configuration: '");
-        sb.append(getWebURL(core, "configuration", store.getConfigurationJSONURI(), "up/configuration"));
-        sb.append("',\n");
-        /* Get update URL */
-        sb.append("  update: '");
-        sb.append(getWebURL(core, "update", store.getUpdateJSONURI(), "up/world/{world}/{timestamp}"));
-        sb.append("',\n");
-        /* Get sendmessage URL */
-        sb.append("  sendmessage: '");
-        sb.append("removed");
-        sb.append("',\n");
-        /* Get login URL */
-        sb.append("  login: '");
-        sb.append("removed");
-        sb.append("',\n");
-        /* Get register URL */
-        sb.append("  register: '");
-        sb.append("removed");
-        sb.append("',\n");
-        /* Get tiles URL */
-        sb.append("  tiles: '");
-        sb.append(getWebURL(core, "tiles", store.getTilesURI(), "storage/tiles/"));
-        sb.append("',\n");
-        /* Get markers URL */
-        sb.append("  markers: '");
-        sb.append(getWebURL(core, "markers", store.getMarkersURI(), "storage/markers/"));
-        sb.append("'\n }\n};\n");
-        
-        byte[] outputBytes = sb.toString().getBytes(cs_utf8);
-        MapManager.scheduleDelayedJob(new Runnable() {
-        	public void run() {
-        		if (core.getDefaultMapStorage().needsStaticWebFiles()) {
-        			BufferOutputStream os = new BufferOutputStream();
-        			os.write(outputBytes);
-        			core.getDefaultMapStorage().setStaticWebFile("standalone/config.js", os);
-        		}
-        		else {
-	                File f = new File(baseStandaloneDir, "config.js");
-	                FileOutputStream fos = null;
-	                try {
-	                    fos = new FileOutputStream(f);
-	                    fos.write(outputBytes);
-	                } catch (IOException iox) {
-	                    Log.severe("Exception while writing " + f.getPath(), iox);
-	                } finally {
-	                    if(fos != null) {
-	                        try {
-	                            fos.close();
-	                        } catch (IOException x) {}
-	                        fos = null;
-	                    }
-	                }        	
-        		}
-        	}
+        JsonObject urls = new JsonObject();
+        urls.addProperty("configuration", getWebURL(core, "configuration", store.getConfigurationJSONURI(), "up/configuration"));
+        urls.addProperty("update", getWebURL(core, "update", store.getUpdateJSONURI(), "up/world/{world}/{timestamp}"));
+        urls.addProperty("sendmessage", "removed");
+        urls.addProperty("login", "removed");
+        urls.addProperty("register", "removed");
+        urls.addProperty("tiles", getWebURL(core, "tiles", store.getTilesURI(), "storage/tiles/"));
+        urls.addProperty("markers", getWebURL(core, "markers", store.getMarkersURI(), "storage/markers/"));
+        JsonObject configuration = new JsonObject();
+        configuration.add("url", urls);
+
+        byte[] outputBytes = ("export default " + configuration + ";\n").getBytes(cs_utf8);
+        MapManager.scheduleDelayedJob(() -> {
+            if (store.needsStaticWebFiles()) {
+                BufferOutputStream buffer = new BufferOutputStream();
+                buffer.write(outputBytes);
+                store.setStaticWebFile("standalone/config.js", buffer);
+            } else {
+                File file = new File(baseStandaloneDir, "config.js");
+                try {
+                    DynmapCore.writeWebFileAtomically(file.toPath(), outputBytes);
+                } catch (IOException failure) {
+                    Log.severe("Exception while writing " + file.getPath(), failure);
+                }
+            }
         }, 0);
     }
 

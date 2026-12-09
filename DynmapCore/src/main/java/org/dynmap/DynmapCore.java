@@ -8,20 +8,23 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.Reader;
 import java.io.Writer;
 import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -33,7 +36,6 @@ import java.util.Scanner;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
@@ -113,16 +115,10 @@ public class DynmapCore implements DynmapCommonAPI {
     private static final String LEGACY_MAIN_CONFIGURATION_FILE = MAIN_CONFIGURATION_NAME + ".txt";
     private static final String MAIN_WEB_INDEX_FILE = "index.html";
     private static final String MAIN_WEB_INDEX_PATH = "web/" + MAIN_WEB_INDEX_FILE;
-    private static final Pattern VERSIONED_JQUERY_FILE = Pattern.compile("jquery-[0-9]+(?:\\.[0-9]+)+\\.js");
-    private static final String LEGACY_JQUERY_MIGRATE_FILE = "jquery-migrate-4.0.2.js";
-    private static final Pattern LEGACY_JQUERY_MIGRATE_COMMENT = Pattern.compile(
-            "(?m)^[\\t ]*<!-- not in use \\? test it <script type=\"text/javascript\" src=\"js/"
-                    + Pattern.quote(LEGACY_JQUERY_MIGRATE_FILE)
-                    + "(?:\\?[^\\\"\\r\\n]*)?\"></script>\\s*-->[\\t ]*(?:\\R|$)");
-    private static final Pattern LOCAL_JQUERY_SCRIPT = Pattern.compile(
-            "(<script\\b[^<>]*?\\s+src\\s*=\\s*[\"'](?:\\./)?js/)jquery-[0-9]+(?:\\.[0-9]+)+\\.js(?=[?#\"'])",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern WEB_ASSET_VERSION_PATTERN = Pattern.compile("(?<=\\?_=)[^&#\\\"'\\s<>]*");
+    private static final Pattern SYSTEM_MODULE_DIRECTORY = Pattern.compile("system-[0-9a-f]{64}");
+    private static final String WEB_SCRIPT_MIGRATION_MARKER = ".airmap-js-migrated";
+    private static final String WEB_OVERRIDE_CSS = "css/override.css";
+    private static final Set<String> LEGACY_WEB_FILES = Set.of("config.js", "version.js");
 
     /**
      * Callbacks for core initialization - subclassed by platform plugins
@@ -139,7 +135,7 @@ public class DynmapCore implements DynmapCommonAPI {
     private String dynmapCompatibilityVersion = "unknown";
     private String airMapVersion = "unknown";
     private String airMapBuild = "local";
-    private String jqueryVersion = "";
+    private String webAssetId = "";
     private String airMapRevision = "unknown";
     private String mariaDbDriverVersion = "unknown";
     private String platform = null;
@@ -2471,7 +2467,7 @@ public class DynmapCore implements DynmapCommonAPI {
             dynmapCompatibilityVersion = (String)val.getOrDefault("dynmap-compatibility-version", "unknown");
             airMapVersion = (String)val.getOrDefault("airmap-version", "unknown");
             airMapBuild = (String)val.getOrDefault("airmap-build", "local");
-            jqueryVersion = (String)val.getOrDefault("jquery-version", "");
+            webAssetId = (String) val.getOrDefault("web-assets", "");
             airMapRevision = (String)val.getOrDefault("airmap-revision", "unknown");
             mariaDbDriverVersion = (String)val.getOrDefault("mariadb-driver-version", "unknown");
         }
@@ -2657,32 +2653,43 @@ public class DynmapCore implements DynmapCommonAPI {
             }
         }
         String curver = this.getDynmapCoreVersion();
-        boolean isVersionUpdate = isVersionUpdate(prevver, prevwebver, curver);
-        File bundledMariaDbDriver = new File(df,
-                "drivers/mariadb-java-client-" + mariaDbDriverVersion + ".jar");
-        File webIndex = new File(wpath, MAIN_WEB_INDEX_FILE);
-        boolean existingWebIndex = webIndex.canRead();
-        Path jqueryDirectory = wpath.toPath().resolve("js");
-        String activeJquery = "jquery-" + jqueryVersion + ".js";
-        boolean checkJquery = updatewebpathfiles && !jqueryVersion.isEmpty();
-        boolean updateIndex = isVersionUpdate;
-        if (!isVersionUpdate && updatewebpathfiles && existingWebIndex && !jqueryVersion.isEmpty()) {
-            try {
-                String existing = Files.readString(webIndex.toPath(), StandardCharsets.UTF_8);
-                updateIndex = !existing.equals(updateBundledJqueryScripts(existing, jqueryVersion));
-            } catch (IOException iox) {
-                Log.warning("Could not check jQuery in " + webIndex.getPath() + ": " + iox.getMessage());
+        File bundledMariaDbDriver = new File(df, "drivers/mariadb-java-client-" + mariaDbDriverVersion + ".jar");
+        Path webRoot = wpath.toPath();
+        Path webBackups = df.toPath().toAbsolutePath().normalize().resolve("web-backups");
+        Path realWebRoot = webRoot.toAbsolutePath().normalize();
+        if (webBackups.startsWith(realWebRoot)) {
+            webBackups = realWebRoot.resolveSibling(realWebRoot.getFileName() + "-backups");
+        }
+        byte[] bundledIndex = null;
+        if (updatewebpathfiles) {
+            try (InputStream input = getClass().getResourceAsStream("/extracted/web/index.html")) {
+                if (input == null) throw new IOException("Missing bundled web index");
+                bundledIndex = input.readAllBytes();
+            } catch (IOException failure) {
+                Log.severe("Cannot read bundled web index", failure);
                 return;
             }
         }
-        /* If matched, we're good */
-        if (prevver.equals(curver) && prevwebver.equals(curver) && (!curver.endsWith(("-Dev")))
-                && bundledMariaDbDriver.isFile() && !updateIndex
-                && (!checkJquery || Files.isRegularFile(jqueryDirectory.resolve(activeJquery)))) {
-            if (checkJquery && existingWebIndex) {
-                removeObsoleteJqueryFiles(jqueryDirectory, activeJquery, webIndex.toPath());
+        if (updatewebpathfiles) {
+            try {
+                migrateWebScripts(webRoot);
+            } catch (IOException failure) {
+                Log.severe("Cannot migrate the web script directory in " + webRoot, failure);
+                return;
             }
-            return;
+        }
+        String moduleDirectory = "system-" + webAssetId;
+        if (!isVersionUpdate(prevver, prevwebver, curver) && !curver.endsWith("-Dev") && bundledMariaDbDriver.isFile()) {
+            try {
+                if (!updatewebpathfiles || (matchesWebIndex(webRoot.resolve(MAIN_WEB_INDEX_FILE), bundledIndex)
+                        && hasCompleteWebModuleTree(jarfile, webRoot, moduleDirectory))) {
+                    if (updatewebpathfiles) retireLegacyWebFiles(webRoot, webBackups, moduleDirectory);
+                    return;
+                }
+            } catch (IOException failure) {
+                Log.severe("Cannot verify installed web assets", failure);
+                return;
+            }
         }
         // If doing update and web path update is disabled, send warning
         if (!this.updatewebpathfiles) {
@@ -2700,7 +2707,9 @@ public class DynmapCore implements DynmapCommonAPI {
                     if (MAIN_CONFIGURATION_FILE.equals(line) || LEGACY_MAIN_CONFIGURATION_FILE.equals(line)) {
                         continue;
                     }
-                    if (MAIN_WEB_INDEX_PATH.equals(line)) {
+                    if (MAIN_WEB_INDEX_PATH.equals(line) || (!updatewebpathfiles && line.startsWith("web/"))
+                            || line.equals("web/old_js") || line.startsWith("web/old_js/")
+                            || line.startsWith("web/old_js.") || line.equals("web/" + WEB_SCRIPT_MIGRATION_MARKER)) {
                         continue;
                     }
                     File newfile = new File(df, line);
@@ -2739,9 +2748,8 @@ public class DynmapCore implements DynmapCommonAPI {
                 		continue;
                 	}
             		f = new File(wpath, n.substring("web/".length()));
-                    if (MAIN_WEB_INDEX_PATH.equals(n) && f.canRead()) {
-                        continue;
-                    }
+                    if (MAIN_WEB_INDEX_PATH.equals(n)) continue;
+                    if (("web/" + WEB_OVERRIDE_CSS).equals(n) && Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)) continue;
                 }
                 else {
                 	f = new File(df, n);
@@ -2752,8 +2760,15 @@ public class DynmapCore implements DynmapCommonAPI {
                 else {
                 	try {
 	                    f.getParentFile().mkdirs();
-	                    if (n.startsWith("drivers/")) {
-	                        extractFileAtomically(zf, ze, f);
+	                    if (n.startsWith("web/css/") && f.isFile()) {
+	                        try (InputStream bundled = zf.getInputStream(ze)) {
+	                            if (!Arrays.equals(Files.readAllBytes(f.toPath()), bundled.readAllBytes())) {
+	                                backupWebFile(f.toPath(), webBackups.resolve("styles").resolve(f.getName()));
+	                            }
+	                        }
+	                    }
+	                    if (n.startsWith("drivers/") || n.startsWith("web/css/")) {
+	                        extractFileAtomically(zf, ze, f, n.startsWith("web/"));
 	                        continue;
 	                    }
 	                    fos = new FileOutputStream(f);
@@ -2795,22 +2810,19 @@ public class DynmapCore implements DynmapCommonAPI {
             }
         }
 
-        if (extractionSuccessful && updatewebpathfiles && updateIndex && existingWebIndex) {
+        if (extractionSuccessful && updatewebpathfiles) {
             try {
-                updateWebIndexVersion(webIndex, airMapVersion + "-" + airMapBuild, jqueryVersion);
-            } catch (IOException iox) {
+                installWebIndex(webRoot.resolve(MAIN_WEB_INDEX_FILE), bundledIndex, webBackups);
+                retireLegacyWebFiles(webRoot, webBackups, moduleDirectory);
+            } catch (IOException failure) {
                 extractionSuccessful = false;
-                Log.severe("Unable to update web asset versions in " + webIndex.getPath(), iox);
+                Log.severe("Unable to finish web migration in " + webRoot, failure);
             }
         }
 
         if (!extractionSuccessful) {
             Log.severe("Extracted file update was incomplete; version markers were not updated");
             return;
-        }
-        
-        if (checkJquery && webIndex.canRead()) {
-            removeObsoleteJqueryFiles(jqueryDirectory, activeJquery, webIndex.toPath());
         }
 
         /* Finally, write new version cookie to both data folder and web folder*/
@@ -2841,13 +2853,14 @@ public class DynmapCore implements DynmapCommonAPI {
         }
     }
 
-    private static void extractFileAtomically(ZipFile zipFile, ZipEntry entry, File destination) throws IOException {
+    private static void extractFileAtomically(ZipFile zipFile, ZipEntry entry, File destination, boolean publicWebFile) throws IOException {
         Path target = destination.toPath();
         Path temporary = Files.createTempFile(target.getParent(), destination.getName(), ".tmp");
         try {
             try (InputStream input = zipFile.getInputStream(entry)) {
                 Files.copy(input, temporary, StandardCopyOption.REPLACE_EXISTING);
             }
+            if (publicWebFile) setWebFilePermissions(temporary, target);
             try {
                 Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException ignored) {
@@ -2858,47 +2871,133 @@ public class DynmapCore implements DynmapCommonAPI {
         }
     }
 
-    private static void removeObsoleteJqueryFiles(Path directory, String activeFile, Path index) {
-        if (!Files.isRegularFile(directory.resolve(activeFile))) return;
-        try (var files = Files.newDirectoryStream(directory, "jquery-*.js")) {
-            String html = Files.readString(index, StandardCharsets.UTF_8);
-            for (Path file : files) {
-                String name = file.getFileName().toString();
-                if ((VERSIONED_JQUERY_FILE.matcher(name).matches() || LEGACY_JQUERY_MIGRATE_FILE.equals(name))
-                        && !name.equals(activeFile)
-                        && !html.contains(name) && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
-                    try {
-                        Files.deleteIfExists(file);
-                    } catch (IOException iox) {
-                        Log.warning("Unable to remove obsolete jQuery file " + file + ": " + iox.getMessage());
-                    }
-                }
+    static void migrateWebScripts(Path webRoot) throws IOException {
+        Path marker = webRoot.resolve(WEB_SCRIPT_MIGRATION_MARKER);
+        if (Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) return;
+
+        Files.createDirectories(webRoot);
+        Path scripts = webRoot.resolve("js");
+        if (Files.exists(scripts, LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isDirectory(scripts)) throw new IOException("Web script path is not a directory: " + scripts);
+            Path backup = webRoot.resolve("old_js");
+            for (int suffix = 1; Files.exists(backup, LinkOption.NOFOLLOW_LINKS); suffix++) {
+                backup = webRoot.resolve("old_js." + suffix);
             }
-        } catch (IOException | DirectoryIteratorException ex) {
-            Log.warning("Unable to check for obsolete jQuery files in " + directory + ": " + ex.getMessage());
+            Files.move(scripts, backup);
+            Log.info("Migrated AirMap web scripts. Previous js directory saved at " + backup.toAbsolutePath());
+        }
+
+        // Record the move before extraction so a retry never backs up a partially installed module tree.
+        Files.createFile(marker);
+        Files.createDirectory(scripts);
+    }
+
+    static boolean hasCompleteWebModuleTree(File archive, Path webRoot, String moduleDirectory) throws IOException {
+        String webPrefix = "extracted/web/";
+        String modulePrefix = webPrefix + "js/" + moduleDirectory + "/";
+        try (ZipFile zip = new ZipFile(archive)) {
+            if (zip.getEntry(modulePrefix + "main.js") == null) return false;
+            var entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (entry.isDirectory() || !entry.getName().startsWith(modulePrefix)) continue;
+                Path installed = webRoot.resolve(entry.getName().substring(webPrefix.length()));
+                if (!Files.isRegularFile(installed) || Files.size(installed) != entry.getSize()) return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean matchesWebIndex(Path index, byte[] bundled) throws IOException {
+        return Files.isRegularFile(index, LinkOption.NOFOLLOW_LINKS)
+                && Arrays.equals(Files.readAllBytes(index), bundled);
+    }
+
+    static void installWebIndex(Path index, byte[] bundled, Path backups) throws IOException {
+        if (matchesWebIndex(index, bundled)) return;
+        Files.createDirectories(index.getParent());
+        if (Files.exists(index, LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isRegularFile(index)) throw new IOException("Web index is not a regular file: " + index);
+            backupWebFile(index, backups.resolve("index"));
+        }
+        writeWebFileAtomically(index, bundled);
+    }
+
+    static void writeWebFileAtomically(Path file, byte[] content) throws IOException {
+        Files.createDirectories(file.getParent());
+        Path temporary = Files.createTempFile(file.getParent(), file.getFileName().toString(), ".tmp");
+        try {
+            Files.write(temporary, content);
+            setWebFilePermissions(temporary, file);
+            try {
+                Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException ignored) {
+                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporary);
         }
     }
 
-    private static String updateBundledJqueryScripts(String html, String jqueryVersion) {
-        if (jqueryVersion.isEmpty()) return html;
-        String updated = LEGACY_JQUERY_MIGRATE_COMMENT.matcher(html).replaceAll("");
-        return LOCAL_JQUERY_SCRIPT.matcher(updated)
-                .replaceAll("$1" + Matcher.quoteReplacement("jquery-" + jqueryVersion + ".js"));
+    private static void setWebFilePermissions(Path temporary, Path destination) throws IOException {
+        if (Files.getFileStore(temporary).supportsFileAttributeView("posix")) {
+            Files.setPosixFilePermissions(temporary, Files.exists(destination)
+                    ? Files.getPosixFilePermissions(destination) : PosixFilePermissions.fromString("rw-r--r--"));
+        }
     }
 
-    static boolean updateWebIndexVersion(File indexFile, String buildIdentifier, String jqueryVersion) throws IOException {
-        if (!indexFile.isFile()) return false;
+    static void retireLegacyWebFiles(Path webRoot, Path backups, String activeModuleDirectory) throws IOException {
+        for (String name : LEGACY_WEB_FILES) {
+            retireWebFile(webRoot, backups, webRoot.resolve(name));
+        }
+        Path scriptDirectory = webRoot.resolve("js");
+        if (!Files.isDirectory(scriptDirectory, LinkOption.NOFOLLOW_LINKS)) return;
+        try (var files = Files.newDirectoryStream(scriptDirectory)) {
+            for (Path file : files) {
+                String name = file.getFileName().toString();
+                if (SYSTEM_MODULE_DIRECTORY.matcher(name).matches() && !name.equals(activeModuleDirectory)
+                        && Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)
+                        && Files.isRegularFile(file.resolve("main.js"), LinkOption.NOFOLLOW_LINKS)) {
+                    try (var descendants = Files.walk(file)) {
+                        for (Path entry : descendants.sorted(Comparator.reverseOrder()).toList()) {
+                            if (Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) {
+                                try {
+                                    Files.delete(entry);
+                                } catch (DirectoryNotEmptyException ignored) {
+                                    // Leave directories containing links or other unmanaged entries.
+                                }
+                            } else {
+                                retireWebFile(webRoot, backups, entry);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
-        Path index = indexFile.toPath();
-        String existing = Files.readString(index, StandardCharsets.UTF_8);
-        String updated = WEB_ASSET_VERSION_PATTERN.matcher(updateBundledJqueryScripts(existing, jqueryVersion))
-                .replaceAll(Matcher.quoteReplacement(buildIdentifier));
-        if (existing.equals(updated)) return false;
-        Path backupFile = index.resolveSibling(MAIN_WEB_INDEX_FILE + ".old");
-        Files.copy(index, backupFile, StandardCopyOption.REPLACE_EXISTING);
-        Files.writeString(index, updated, StandardCharsets.UTF_8,
-                StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
-        return true;
+    private static void retireWebFile(Path webRoot, Path backups, Path file) throws IOException {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return;
+        backupWebFile(file, backups.resolve("retired").resolve(webRoot.relativize(file)));
+        Files.delete(file);
+    }
+
+    private static void backupWebFile(Path file, Path destination) throws IOException {
+        Files.createDirectories(destination);
+        try (var previous = Files.newDirectoryStream(destination, "*.bak")) {
+            for (Path backup : previous) {
+                if (Files.mismatch(file, backup) == -1) return;
+            }
+        }
+        Path backup = Files.createTempFile(destination, file.getFileName() + "-", ".bak");
+        try {
+            try (InputStream input = Files.newInputStream(file); OutputStream output = Files.newOutputStream(backup)) {
+                input.transferTo(output);
+            }
+        } catch (IOException failure) {
+            Files.deleteIfExists(backup);
+            throw failure;
+        }
     }
 
     static boolean isVersionUpdate(String dataVersion, String webVersion, String currentVersion) {

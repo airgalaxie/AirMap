@@ -1,4 +1,6 @@
-function createMinecraftHead(player,size,completed,failed) {
+import {concatURL} from "./dynmaputils.js";
+
+function createMinecraftHead(dynmap, player,size,completed,failed) {
 	var faceImage = new Image();
 	faceImage.onload = function() {
 		completed(faceImage);
@@ -11,34 +13,34 @@ function createMinecraftHead(player,size,completed,failed) {
 		faceimg = 'faces/body/' + encodeURIComponent(player) + '.png';
 	else
 		faceimg = 'faces/' + size + 'x' + size + '/' + encodeURIComponent(player) + '.png';
-	
+
 	faceImage.src = concatURL(dynmap.options.url.markers, faceimg);
 }
 
-function getMinecraftHead(player,size,completed) {
-	createMinecraftHead(player, size, completed, function() {
+export function getMinecraftHead(dynmap, player,size,completed) {
+	createMinecraftHead(dynmap, player, size, completed, function() {
 		console.error('Failed to retrieve face of "', player, '" with size "', size, '"!')
 	});
 }
 
-function getMinecraftTime(servertime) {
+export function getMinecraftTime(servertime) {
 	servertime = parseInt(servertime);
 	var day = servertime >= 0 && servertime < 13700;
 	return {
 		servertime: servertime,
 		days: parseInt((servertime+8000) / 24000),
-		
+
 		// Assuming it is day at 6:00
 		hours: (parseInt(servertime / 1000)+6) % 24,
 		minutes: parseInt(((servertime / 1000) % 1) * 60),
 		seconds: parseInt(((((servertime / 1000) % 1) * 60) % 1) * 60),
-		
+
 		day: day,
 		night: !day
 	};
 }
 
-function chat_encoder(message) {
+export function chat_encoder(dynmap, message) {
     if (dynmap.options.cyrillic) {
     	if(message.source === 'player') {
         	var utftext = "";

@@ -6,9 +6,11 @@ Examples:
 - MySQL: `mysql-connector-j.jar`
 - MariaDB: `mariadb-java-client-<version>.jar`
 
-Then set storage/driver-jar in configuration.yaml, for example:
+Set `storage/driver-jar` in `configuration.yaml`.
+
 ```yaml
-driver-jar: "drivers/mariadb-java-client-<version>.jar"
+storage:
+  driver-jar: "drivers/mariadb-java-client-<version>.jar"
 ```
 
 The configured filename must match the JAR placed in the data folder.
