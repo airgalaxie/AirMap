@@ -1,8 +1,12 @@
 package org.dynmap.storage.mysql;
 
 import java.io.File;
-import java.io.FileWriter;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -338,7 +342,7 @@ public class MySQLMapStorage extends MapStorage {
         if(!initializeTables()) {
             return false;
         }
-        return writeConfigPHP(core);
+        return writeConfigPHP();
     }
 
     protected String getDefaultDriverJar(DynmapCore core) {
@@ -469,47 +473,41 @@ public class MySQLMapStorage extends MapStorage {
         }
     }
 
-    private boolean writeConfigPHP(DynmapCore core) {
-    	File cfgfile = new File(baseStandaloneDir, "MySQL_config.php");
-
-    	// During initial startup, this can happen before baseStandaloneDir is setup
-    	if (!baseStandaloneDir.exists()) {
-    		baseStandaloneDir.mkdirs();
-    	}
-        FileWriter fw = null;
+    private boolean writeConfigPHP() {
+        Path directory = baseStandaloneDir.toPath();
         try {
-            fw = new FileWriter(cfgfile);
-            fw.write("<?php\n$dbname = \'");
-            fw.write(WebAuthManager.esc(database));
-            fw.write("\';\n");
-            fw.write("$dbhost = \'");
-            fw.write(WebAuthManager.esc(hostname));
-            fw.write("\';\n");
-            fw.write("$dbport = ");
-            fw.write(Integer.toString(port));
-            fw.write(";\n");
-            fw.write("$dbuserid = \'");
-            fw.write(WebAuthManager.esc(userid));
-            fw.write("\';\n");
-            fw.write("$dbpassword = \'");
-            fw.write(WebAuthManager.esc(password));
-            fw.write("\';\n");
-            fw.write("$dbprefix = \'");
-            fw.write(WebAuthManager.esc(prefix));
-            fw.write("\';\n");
-            fw.write("$loginenabled = ");
-            fw.write("false;\n");
-            fw.write("?>\n");
-        } catch (IOException iox) {
-            Log.severe("Error writing MySQL_config.php", iox);
-            return false; 
-        } finally {
-            if (fw != null) {
-                try { fw.close(); } catch (IOException x) {}
+            Files.createDirectories(directory);
+            // Create in the destination directory to inherit its NFS group and allow atomic replacement.
+            Path pending = Files.createTempFile(directory, ".MySQL_config-", ".php");
+            try {
+                Files.writeString(pending, """
+                        <?php
+                        if (!defined('AIRMAP_MYSQL_ENDPOINT')) { http_response_code(403); exit; }
+                        $dbname = '%s';
+                        $dbhost = '%s';
+                        $dbport = %s;
+                        $dbuserid = '%s';
+                        $dbpassword = '%s';
+                        $dbprefix = '%s';
+                        $loginenabled = false;
+                        """.formatted(WebAuthManager.esc(database), WebAuthManager.esc(hostname), port,
+                        WebAuthManager.esc(userid), WebAuthManager.esc(password), WebAuthManager.esc(prefix)), UTF8);
+                if (Files.getFileAttributeView(pending, PosixFileAttributeView.class) != null) {
+                    Files.setPosixFilePermissions(pending, PosixFilePermissions.fromString("rw-r-----"));
+                }
+                Files.move(pending, directory.resolve(".MySQL_config.php"),
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(pending);
             }
+            Files.deleteIfExists(directory.resolve("MySQL_config.php"));
+            return true;
+        } catch (IOException failure) {
+            Log.severe("Cannot publish .MySQL_config.php or remove legacy configuration", failure);
+            return false;
         }
-        return true;
     }
+
     private int getSchemaVersion() {
         int ver = 0;
         boolean err = false;

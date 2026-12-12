@@ -23,7 +23,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
@@ -262,11 +261,20 @@ public class StaticFileWebServer {
                     return;
                 }
 
-                if (handleStorageRequest(exchange)) {
+                String requestPath = decodePath(exchange.getRequestURI().getRawPath());
+                if (requestPath == null || requestPath.indexOf('\0') >= 0) {
+                    send(exchange, 400, "Bad Request");
+                    return;
+                }
+                if (requestPath.replace('\\', '/').contains("/.") || requestPath.startsWith(".")) {
+                    send(exchange, 404, "Not Found");
+                    return;
+                }
+                if (handleStorageRequest(exchange, requestPath)) {
                     return;
                 }
 
-                Path file = resolveRequestPath(exchange.getRequestURI());
+                Path file = resolveRequestPath(requestPath);
                 if (file == null || !Files.isRegularFile(file) || !Files.isReadable(file)) {
                     send(exchange, 404, "Not Found");
                     return;
@@ -275,7 +283,7 @@ public class StaticFileWebServer {
                 Headers headers = exchange.getResponseHeaders();
                 headers.set("Content-Type", contentType(file));
                 headers.set("X-Content-Type-Options", "nosniff");
-                Path relative = (allowSymlinks ? normalizedWebRoot : realWebRoot).relativize(file);
+                Path relative = realWebRoot.relativize(file);
                 if (relative.equals(Path.of("index.html")) || relative.equals(Path.of("standalone/config.js"))) {
                     headers.set("Cache-Control", "no-cache");
                 }
@@ -303,15 +311,9 @@ public class StaticFileWebServer {
          * @return true if request was handled
          * @throws IOException if response cannot be sent
          */
-        private boolean handleStorageRequest(HttpExchange exchange) throws IOException {
+        private boolean handleStorageRequest(HttpExchange exchange, String requestPath) throws IOException {
             if (!configuration.getBoolean("webserver-storage-endpoints", true)) {
                 return false;
-            }
-
-            String requestPath = decodePath(exchange.getRequestURI().getRawPath());
-            if (requestPath == null || requestPath.indexOf('\0') >= 0) {
-                send(exchange, 400, "Bad Request");
-                return true;
             }
 
             if (requestPath.equals("/up/configuration")) {
@@ -533,8 +535,8 @@ public class StaticFileWebServer {
          * @throws IOException if response cannot be sent
          */
         private void sendBlankTile(HttpExchange exchange) throws IOException {
-            Path blank = normalizedWebRoot.resolve("images/blank.png").normalize();
-            if (blank.startsWith(normalizedWebRoot) && Files.isRegularFile(blank) && Files.isReadable(blank)) {
+            Path blank = resolveRequestPath("/images/blank.png");
+            if (blank != null && Files.isRegularFile(blank) && Files.isReadable(blank)) {
                 sendBytes(exchange, 200, "image/png", Files.readAllBytes(blank), Files.getLastModifiedTime(blank).toMillis(), null);
             } else {
                 send(exchange, 404, "Not Found");
@@ -543,15 +545,11 @@ public class StaticFileWebServer {
 
         /**
          * Resolve URI to safe file path under web root.
-         * @param uri - request URI
+         * @param requestPath - decoded request path
          * @return file path, or null if invalid
          * @throws IOException if real path cannot be resolved
          */
-        private Path resolveRequestPath(URI uri) throws IOException {
-            String requestPath = decodePath(uri.getRawPath());
-            if (requestPath == null || requestPath.indexOf('\0') >= 0) {
-                return null;
-            }
+        private Path resolveRequestPath(String requestPath) throws IOException {
             if (requestPath.equals("/") || requestPath.isEmpty()) {
                 requestPath = "/index.html";
             }
@@ -566,10 +564,18 @@ public class StaticFileWebServer {
             if (!normalized.startsWith(normalizedWebRoot)) {
                 return null;
             }
-            if (!allowSymlinks && Files.exists(normalized)) {
+            if (Files.exists(normalized)) {
                 Path real = normalized.toRealPath();
-                if (!real.startsWith(realWebRoot)) {
+                if (!allowSymlinks && !real.startsWith(realWebRoot)) {
                     return null;
+                }
+                // A public symlink must not expose a hidden target or the old credentials.
+                Path relative = real.startsWith(realWebRoot) ? realWebRoot.relativize(real) : real;
+                for (Path part : relative) {
+                    String name = part.toString();
+                    if (name.startsWith(".") || name.equalsIgnoreCase("MySQL_config.php")) {
+                        return null;
+                    }
                 }
                 return real;
             }

@@ -33,7 +33,7 @@ tasks {
     processResources {
         val webRoot = layout.projectDirectory.dir("src/main/resources/extracted/web")
         val webAssets = MessageDigest.getInstance("SHA-256")
-        val webInputs = webRoot.asFileTree.matching { include("js/**", "css/**", "index.html") }
+        val webInputs = webRoot.asFileTree.matching { include("js/**", "css/**", "index.html", "standalone/MySQL_*.php") }
         val versionInputs = listOf(project.version, rootProject.ext.get("buildNumber"), rootProject.ext.get("airMapVersion"))
         webAssets.update(versionInputs.joinToString("\u0000").toByteArray())
         webInputs.files.sortedBy { it.relativeTo(webRoot.asFile).invariantSeparatorsPath }.forEach { file ->
