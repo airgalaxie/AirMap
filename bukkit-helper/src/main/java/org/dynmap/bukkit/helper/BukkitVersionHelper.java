@@ -119,7 +119,9 @@ public class BukkitVersionHelper {
             //Log.info("statename=" + bname + "[" + sb + "], lightAtten=" + lightAtten);
             // Fill in base attributes
             bld.setBaseState(lastbs).setStateIndex(idx).setBlockName(bname).setStateName(sb).setAttenuatesLight(lightAtten);
-			bld.setMaterial(bd.getSoundType().toString());
+            bld.setMaterial(bd.getSounds()
+                    .map(soundKey -> soundKey.identifier().toString())
+                    .orElse(""));
 			if (bd.isSolid()) { bld.setSolid(); }
             if (bd.isAir()) { bld.setAir(); }
             if (bd.is(BlockTags.OVERWORLD_NATURAL_LOGS)) { bld.setLog(); }

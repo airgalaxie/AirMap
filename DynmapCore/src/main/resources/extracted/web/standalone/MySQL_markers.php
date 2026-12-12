@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/MySQL_funcs.php';
-require __DIR__ . '/MySQL_config.php';
+define('AIRMAP_MYSQL_ENDPOINT', true);
+require __DIR__ . '/.MySQL_config.php';
 
 function dynmap_face_type_id(string $faceType): ?int
 {
