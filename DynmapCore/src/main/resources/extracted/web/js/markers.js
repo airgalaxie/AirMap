@@ -113,7 +113,7 @@ export default class Markers {
 				div.append(element("img", {className: 'markerIcon'+marker.dim, src: url}));
 				if (marker.label != "")
 					div.append(element("span", {
-						className: set.showlabels?'markerName-show':'markerName' + ' ' + 'markerName_' + set.id + ' ' + 'markerName' + marker.dim
+						className: (set.showlabels?'markerName-show':'markerName') + ' ' + 'markerName_' + set.id + ' ' + 'markerName' + marker.dim
 					},
 						htmlFragment(marker.label)
 					));
