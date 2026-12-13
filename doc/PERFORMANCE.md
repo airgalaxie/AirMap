@@ -116,6 +116,46 @@ Existing tile update delays and deduplication remain in effect. The one-second
 admission limit also applies to previously dequeued tiles retrying for capacity;
 it is an admission rate limit, not a guaranteed tile completion time.
 
+### Platform-specific TPS sampling
+
+AirMap uses platform-specific TPS measurements to supply the shared
+render performance controller.
+
+| Platform | TPS source | Sampling frequency |
+|:--|:--|:--|
+| Paper | Paper's one-minute TPS average | At most once per second |
+| Fabric | Locally calculated exponential moving average of server tick intervals | Every server tick |
+
+#### Paper
+
+AirMap retrieves the server's one-minute TPS average at most once per
+second to reduce server-thread overhead associated with repeated TPS
+calculations.
+
+Chunk snapshot processing continues on every server tick independently
+of TPS sampling.
+
+#### Fabric
+
+AirMap calculates TPS locally using an exponential moving average of
+elapsed server tick intervals, retaining 99% of the previous average
+and incorporating 1% of the latest interval.
+
+The average tick duration is initialized to 50 milliseconds,
+corresponding to a nominal server performance of 20 TPS. This prevents
+artificially inflated TPS readings during cold starts.
+
+The measured average is preserved across plugin reloads.
+
+#### Protection response
+
+Both platforms use the shared render performance controller and its
+existing protection thresholds. Differences in measurement frequency
+and averaging can affect how quickly protection stages respond to
+changes in server performance.
+
+No additional configuration is required.
+
 ## Runtime overrides and worker ceilings
 
 `parallelrendercnt` is an upper bound, not a request to keep that many workers
