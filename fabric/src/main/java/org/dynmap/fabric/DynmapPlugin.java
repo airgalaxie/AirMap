@@ -76,7 +76,7 @@ public class DynmapPlugin {
     // TPS calculator
     double tps;
     long lasttick;
-    long avgticklen;
+    long avgticklen = 50_000_000L;
     // Per tick limit, in nsec
     long perTickLimit = (50000000); // 50 ms
     private boolean useSaveFolder = true;
