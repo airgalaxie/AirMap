@@ -9,7 +9,7 @@ plugins {
 val libs = the<LibrariesForLibs>()
 
 group = "us.dynmap"
-version = libs.versions.dynmap.get()
+version = libs.versions.dynmapArtifact.get()
 
 repositories {
     maven {

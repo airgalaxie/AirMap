@@ -1,7 +1,5 @@
 package org.dynmap.bukkit.helper;
-/**
- * Bukkit specific implementation of DynmapWorld
- */
+
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
@@ -20,6 +18,9 @@ import org.dynmap.utils.MapChunkCache;
 import org.dynmap.utils.Polygon;
 import org.dynmap.utils.TileFlags;
 
+/**
+ * Bukkit specific implementation of DynmapWorld
+ */
 public class BukkitWorld extends DynmapWorld {
     private World world;
     private World.Environment env;
@@ -31,7 +32,7 @@ public class BukkitWorld extends DynmapWorld {
         this(w.getKey().toString(), w.getMaxHeight(), w.getSeaLevel(), w.getEnvironment(),
         	BukkitVersionHelper.helper.getWorldMinY(w));
         legacyNames = getLegacyWorldNames(w);
-        setWorldLoaded(w);
+        initializeWorld(w);
     }
     public BukkitWorld(String name, int height, int sealevel, World.Environment env, int miny) {
         super(name, height, sealevel, miny);
@@ -46,7 +47,7 @@ public class BukkitWorld extends DynmapWorld {
                     float f = 0.1F;
                     for (int i = 0; i <= 15; ++i) {
                         float f1 = 1.0F - (float)i / 15.0F;
-                        this.setBrightnessTableEntry(i,  (1.0F - f1) / (f1 * 3.0F + 1.0F) * (1.0F - f) + f);
+                        brightnessTable[i] = scaleBrightness((1.0F - f1) / (f1 * 3.0F + 1.0F) * (1.0F - f) + f);
                     }
                 }
                 break;
@@ -71,6 +72,10 @@ public class BukkitWorld extends DynmapWorld {
      * @param w - loaded world
      */
     public void setWorldLoaded(World w) {
+        initializeWorld(w);
+    }
+
+    private void initializeWorld(World w) {
         world = w;
         env = world.getEnvironment();
         skylight = (env == World.Environment.NORMAL);

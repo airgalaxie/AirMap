@@ -957,7 +957,7 @@ public class IsoHDPerspective implements HDPerspective {
          * Get custom mesh for block, if defined (null if not)
          */
         public final RenderPatch[] getCustomMeshForState(DynmapBlockState bs) {
-            return (RenderPatch[]) custom_meshes_by_globalstateindex[bs.globalStateIndex];
+            return custom_meshes_by_globalstateindex[bs.globalStateIndex];
         }
         /**
          * Save custom mesh for block

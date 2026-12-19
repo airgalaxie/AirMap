@@ -70,6 +70,8 @@ tasks.jar {
 
 tasks.test {
     useJUnitPlatform()
+    // Use JOML's NIO implementation in the Fabric test JVM.
+    systemProperty("joml.nounsafe", "true")
 
     val testWorkDirectory = layout.buildDirectory.dir("test-work")
     workingDir(testWorkDirectory)

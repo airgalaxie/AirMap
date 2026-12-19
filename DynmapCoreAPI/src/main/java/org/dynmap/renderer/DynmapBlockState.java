@@ -117,9 +117,10 @@ public class DynmapBlockState {
     	private int matchflags;
     	private int lightblocked;
     	public Builder() {
-    		reset();
+            resetFields();
     	}
-    	public void reset() { base = null; blkname = null; statename = null; material = null; legacyblkid = -1; matchflags = 0; lightblocked = 0; }
+        public void reset() { resetFields(); }
+        private void resetFields() { base = null; blkname = null; statename = null; material = null; legacyblkid = -1; matchflags = 0; lightblocked = 0; }
     	public Builder setBaseState(DynmapBlockState blkbase) { this.base = blkbase; return this; }
     	public Builder setStateIndex(int sidx) { this.stateidx = sidx; return this; }
     	public Builder setBlockName(String blkname) { this.blkname = blkname; return this; }
@@ -155,6 +156,7 @@ public class DynmapBlockState {
      * @param statename - block state name: null if single state block, "attrib=value,..." for 1.13+, "meta=value" for 1.12-
      * @param material - material name string
      */
+    @SuppressWarnings("this-escape")
     public DynmapBlockState(DynmapBlockState base, int stateidx, String blkname, String statename, String material) {
     	this(base, stateidx, blkname, statename, material, -1, -1);
     }
@@ -167,6 +169,7 @@ public class DynmapBlockState {
      * @param material - material name string
      * @param legacyblkid - legacy block ID (if defined), otherwise -1
      */
+    @SuppressWarnings("this-escape")
     public DynmapBlockState(DynmapBlockState base, int stateidx, String blkname, String statename, String material, int legacyblkid) {
     	this(base, stateidx, blkname, statename, material, legacyblkid, -1);
     }
@@ -190,6 +193,22 @@ public class DynmapBlockState {
         }
         blockName = blkname;
         stateName = (statename != null) ? statename : "";
+        stateList = stateName.toLowerCase().split(",");
+        if (stateName.length() > 0) {
+            fullName = blockName + "[" + stateName + "]";
+        }
+        else {
+            fullName = blockName;
+        }
+        // Precompute match flags
+        matchflags |= blockName.equals(AIR_BLOCK) ? MATCH_AIR : 0;
+        matchflags |= isWater(blockName) ? MATCH_WATER : 0;
+        matchflags |= (blockName.equals(SNOW_BLOCK) || blockName.equals(SNOW_LAYER_BLOCK)) ? MATCH_SNOW : 0;
+        matchflags |= blockName.equals(GRASS_BLOCK) ? MATCH_GRASS : 0;
+        matchflags |= log_blocks.contains(blockName) ? MATCH_LOG : 0;
+        lightAttenuation = lightAtten;
+
+        // Constructors register states immediately. Assign constructor-derived fields before exposing this instance.
         if (base != this) { // If we aren't base block state
             if (base.states == null) {  // If no state list yet
             	base.states = new DynmapBlockState[Math.max((stateidx+1)*3 / 2, 16)]; // Enough for us to fit
@@ -206,7 +225,6 @@ public class DynmapBlockState {
             base.states[stateidx] = this;
             base.stateLastIdx = Math.max(base.stateLastIdx, stateidx);
         }
-        stateList = stateName.toLowerCase().split(",");
         // If base block state, add to map
         if (base == this) { 
             blocksByName.put(blkname, this);
@@ -214,25 +232,12 @@ public class DynmapBlockState {
             	blocksByLegacyID.put(legacyBlockID, this);
             }
         }
-        if (stateName.length() > 0) {
-            fullName = blockName + "[" + stateName + "]";
-        }
-        else {
-            fullName = blockName;
-        }
         // Add to lookup by global ID
         blocksByIndex.put(globalStateIndex, this);
-        // Precompute match flags
-        matchflags |= blockName.equals(AIR_BLOCK) ? MATCH_AIR : 0;
-        matchflags |= isWater(blockName) ? MATCH_WATER : 0;
-        matchflags |= (blockName.equals(SNOW_BLOCK) || blockName.equals(SNOW_LAYER_BLOCK)) ? MATCH_SNOW : 0;
-        matchflags |= blockName.equals(GRASS_BLOCK) ? MATCH_GRASS : 0;
-        matchflags |= log_blocks.contains(blockName) ? MATCH_LOG : 0;
         // If water block, set singleton
         if (this.blockName.equals(WATER_BLOCK) && (this == this.baseState)) {
             still_water = this;
         }
-    	lightAttenuation = lightAtten;
     }
     /**
      * Generate static lookup arrays once all BlockStates initialized

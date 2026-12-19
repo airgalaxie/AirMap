@@ -13,7 +13,7 @@ public abstract class MapType {
     /**
      * Is the map type read-only? (i.e. should not be updated by renderer)
      */
-    private boolean is_readonly;
+    protected boolean is_readonly;
     protected int tileupdatedelay;
     
     public enum ImageVariant {

@@ -119,7 +119,7 @@ public class PatchDefinitionFactory implements RenderPatchFactory {
 
     public PatchDefinition getPatch(PatchDefinition patch, double xrot, double yrot,
             double zrot, Vector3D rotorig, int textureindex) {
-        PatchDefinition pd = new PatchDefinition((PatchDefinition)patch, xrot, yrot, zrot, rotorig, textureindex);
+        PatchDefinition pd = new PatchDefinition(patch, xrot, yrot, zrot, rotorig, textureindex);
         if (pd.validate() == false)
             return null;
         synchronized(lock) {

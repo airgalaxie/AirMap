@@ -34,7 +34,8 @@ tasks {
         val webRoot = layout.projectDirectory.dir("src/main/resources/extracted/web")
         val webAssets = MessageDigest.getInstance("SHA-256")
         val webInputs = webRoot.asFileTree.matching { include("js/**", "css/**", "index.html", "standalone/MySQL_*.php") }
-        val versionInputs = listOf(project.version, rootProject.ext.get("buildNumber"), rootProject.ext.get("airMapVersion"))
+        val dynmapVersion = libs.versions.dynmap.get()
+        val versionInputs = listOf(dynmapVersion, rootProject.ext.get("buildNumber"), rootProject.ext.get("airMapVersion"))
         webAssets.update(versionInputs.joinToString("\u0000").toByteArray())
         webInputs.files.sortedBy { it.relativeTo(webRoot.asFile).invariantSeparatorsPath }.forEach { file ->
             val relativePath = file.relativeTo(webRoot.asFile).invariantSeparatorsPath
@@ -52,7 +53,7 @@ tasks {
             "mariadbdriverversion" to libs.versions.mariadbJavaClient.get(),
             "webassets" to webAssetId,
             "revision" to rootProject.ext.get("revision").toString(),
-            "version" to project.version.toString()
+            "version" to dynmapVersion
         )
         inputs.properties(resourceProperties)
 

@@ -67,25 +67,29 @@ public abstract class DynmapWorld {
     	this(wname, worldheight, sealevel, 0);
     }
     protected DynmapWorld(String wname, int worldheight, int sealevel, int miny) {
+        this(wname, worldheight, sealevel, miny, wname);
+    }
+    protected DynmapWorld(String wname, int worldheight, int sealevel, int miny, String title) {
         this.raw_wname = WorldIdentifier.canonicalId(wname);
         this.wname = this.raw_wname;
         this.storageId = this.wname;
         this.hashcode = this.wname.hashCode();
-        this.title = wname;
+        this.title = title;
         this.worldheight = worldheight;
         this.minY = miny;
         this.sealevel = sealevel;
         /* Generate default brightness table for surface world */
         for (int i = 0; i <= 15; ++i) {
             float f1 = 1.0F - (float)i / 15.0F;
-            setBrightnessTableEntry(i, ((1.0F - f1) / (f1 * 3.0F + 1.0F)));
+            brightnessTable[i] = scaleBrightness((1.0F - f1) / (f1 * 3.0F + 1.0F));
         }
     }
     protected void setBrightnessTableEntry(int level, float value) {
         if ((level < 0) || (level > 15)) return;
-        this.brightnessTable[level] = (int)(256.0 * value);
-        if (this.brightnessTable[level] > 256) this.brightnessTable[level] = 256;
-        if (this.brightnessTable[level] < 0) this.brightnessTable[level] = 0;
+        this.brightnessTable[level] = scaleBrightness(value);
+    }
+    protected static int scaleBrightness(float value) {
+        return Math.clamp((int)(256.0 * value), 0, 256);
     }
     /**
      * Get world's brightness table

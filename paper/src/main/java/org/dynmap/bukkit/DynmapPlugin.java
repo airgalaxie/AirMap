@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Future;
+import java.util.regex.Pattern;
 
 import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.event.player.AsyncChatEvent;
@@ -92,7 +93,12 @@ import org.dynmap.utils.VisibilityLimit;
 @SuppressWarnings("UnstableApiUsage")
 public class DynmapPlugin extends JavaPlugin implements DynmapAPI {
     private static final LegacyComponentSerializer LEGACY_COMPONENT_SERIALIZER = LegacyComponentSerializer.legacySection();
+    private static final Pattern STRIP_COLOR_PATTERN = Pattern.compile("(?i)\u00A7[0-9A-FK-ORX]");
     private static final PlainTextComponentSerializer PLAIN_TEXT_COMPONENT_SERIALIZER = PlainTextComponentSerializer.plainText();
+
+    private static String getLegacyDisplayName(Player player) {
+        return LEGACY_COMPONENT_SERIALIZER.serialize(player.displayName());
+    }
 
     DynmapCore core;
     private PermissionProvider permissions;
@@ -228,7 +234,7 @@ public class DynmapPlugin extends JavaPlugin implements DynmapAPI {
         }
         @Override
         public String getServerName() {
-            return getServer().getMotd();
+            return LEGACY_COMPONENT_SERIALIZER.serialize(getServer().motd());
         }
         @Override
         public boolean isPlayerBanned(String pid) {
@@ -239,7 +245,7 @@ public class DynmapPlugin extends JavaPlugin implements DynmapAPI {
         }
         @Override
         public String stripChatColor(String s) {
-            return ChatColor.stripColor(s);
+            return s == null ? null : STRIP_COLOR_PATTERN.matcher(s).replaceAll("");
         }
         private Set<EventType> registered = new HashSet<EventType>();
         @Override
@@ -335,7 +341,7 @@ public class DynmapPlugin extends JavaPlugin implements DynmapAPI {
         }
         @Override
         public void broadcastMessage(String msg) {
-            getServer().broadcastMessage(msg);
+            getServer().broadcast(LEGACY_COMPONENT_SERIALIZER.deserialize(msg));
         }
         @Override
         public double getCacheHitRate() {
@@ -452,7 +458,7 @@ public class DynmapPlugin extends JavaPlugin implements DynmapAPI {
         @Override
         public String getDisplayName() {
             if(player != null)
-                return player.getDisplayName();
+                return getLegacyDisplayName(player);
             else
                 return offplayer.getName();
         }
@@ -928,12 +934,12 @@ public class DynmapPlugin extends JavaPlugin implements DynmapAPI {
 
     @Override
     public final void postPlayerMessageToWeb(Player player, String message) {
-        core.postPlayerMessageToWeb(player.getName(), player.getDisplayName(), message);
+        core.postPlayerMessageToWeb(player.getName(), getLegacyDisplayName(player), message);
     }
 
     @Override
     public void postPlayerJoinQuitToWeb(Player player, boolean isjoin) {
-        core.postPlayerJoinQuitToWeb(player.getName(), player.getDisplayName(), isjoin);
+        core.postPlayerJoinQuitToWeb(player.getName(), getLegacyDisplayName(player), isjoin);
     }
 
     @Override
@@ -1179,7 +1185,8 @@ public class DynmapPlugin extends JavaPlugin implements DynmapAPI {
                     invalidateSnapshot(wn, x, y, z);
                     if(onpiston)
                         mapManager.touch(wn, x, y, z, "pistonretract");
-                    for(int i = 0; i < 1+event.getLength(); i++) {
+                    int length = event.getBlocks().size();
+                    for(int i = 0; i < 1 + length; i++) {
                         x += dir.getModX();
                         y += dir.getModY();
                         z += dir.getModZ();

@@ -24,7 +24,7 @@ public class GroupManagerPermissions implements PermissionProvider {
         server.getPluginManager().enablePlugin(permissionsPlugin);
         if(permissionsPlugin.isEnabled() == false)
             return null;
-        Log.info("Using GroupManager " + permissionsPlugin.getDescription().getVersion() + " for access control");
+        Log.info("Using GroupManager " + permissionsPlugin.getPluginMeta().getVersion() + " for access control");
         return new GroupManagerPermissions(name, permissionsPlugin);
     }
 

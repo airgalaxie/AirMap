@@ -87,7 +87,7 @@ public class BufferInputStream extends InputStream {
         if (n < 0) {
             return 0;
         }
-        this.off += n;
+        this.off += (int) n;
         return n;
     }
 }

@@ -12,20 +12,24 @@ class TexturePackAtlasResolutionTest {
     @Test
     void resamplingKeepsUvAddressedAtlasAtItsOwnResolution() throws Exception {
         HDBlockStateTextureMap.initializeTable();
-        TexturePack pack = allocate(TexturePack.class);
+        TexturePack source = allocate(TexturePack.class);
         int[] blockTile = new int[16 * 16];
         int[] atlas = new int[64 * 64];
         for (int i = 0; i < atlas.length; i++) atlas[i] = i;
 
-        set(pack, "native_scale", 16);
-        set(pack, "blank", blockTile);
+        set(source, "native_scale", 16);
         int[][] tiles = new int[512][];
         tiles[0] = blockTile;
         tiles[1] = atlas;
-        set(pack, "tile_argb", tiles);
-        set(pack, "nativeResolutionTiles", Set.of(1));
+        set(source, "tile_argb", tiles);
+        set(source, "nativeResolutionTiles", Set.of(1));
+
+        // Let the copy constructor initialize the final scaling lock.
+        var constructor = TexturePack.class.getDeclaredConstructor(TexturePack.class);
+        constructor.setAccessible(true);
+        TexturePack pack = constructor.newInstance(source);
+        set(pack, "blank", blockTile);
         set(pack, "scaled_textures", new HashMap<>());
-        set(pack, "scaledlock", new Object());
 
         TexturePack scaled = pack.resampleTexturePack(4);
 

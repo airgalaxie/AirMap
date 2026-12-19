@@ -84,6 +84,12 @@ public class BukkitVersionHelper {
 
     public static IdentityHashMap<BlockState, DynmapBlockState> dataToState;
 
+    // Minecraft 26.4.1's FluidRenderer uses isSolid() for neighboring block heights.
+    @SuppressWarnings("deprecation")
+    private static boolean isLegacySolid(BlockState state) {
+        return state.isSolid();
+    }
+
     /**
      * Initialize block states (org.dynmap.blockstate.DynmapBlockState)
      */
@@ -122,7 +128,7 @@ public class BukkitVersionHelper {
             bld.setMaterial(bd.getSounds()
                     .map(soundKey -> soundKey.identifier().toString())
                     .orElse(""));
-			if (bd.isSolid()) { bld.setSolid(); }
+			if (isLegacySolid(bd)) { bld.setSolid(); }
             if (bd.isAir()) { bld.setAir(); }
             if (bd.is(BlockTags.OVERWORLD_NATURAL_LOGS)) { bld.setLog(); }
             if (bd.is(BlockTags.LEAVES)) { bld.setLeaves(); }
@@ -197,7 +203,8 @@ public class BukkitVersionHelper {
         }
         return p;
     }
-	// Send title/subtitle to user
+    // Preserve Bukkit's partial title updates and individual -1 timing values.
+    @SuppressWarnings("deprecation")
     public void sendTitleText(Player p, String title, String subtitle, int fadeInTicks, int stayTicks, int fadeOutTIcks) {
     	if (p != null) {
     		p.sendTitle(title, subtitle, fadeInTicks, stayTicks, fadeOutTIcks);

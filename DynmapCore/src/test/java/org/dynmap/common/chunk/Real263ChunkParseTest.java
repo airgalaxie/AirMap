@@ -57,16 +57,7 @@ class Real263ChunkParseTest {
                 for (int i = 0; i < len; i++) vals.add(readTagPayload(in, et));
                 return new NbtList(vals, (byte) et);
             }
-            case 10: {
-                Map<String, Object> map = new LinkedHashMap<>();
-                while (true) {
-                    int t = in.readByte();
-                    if (t == 0) break;
-                    String name = in.readUTF();
-                    map.put(name, readTagPayload(in, t));
-                }
-                return map;
-            }
+            case 10: return readCompound(in);
             case 11: {
                 int len = in.readInt();
                 int[] a = new int[len];
@@ -83,12 +74,31 @@ class Real263ChunkParseTest {
         }
     }
 
+    private static Map<String, Object> readCompound(DataInputStream in) throws Exception {
+        Map<String, Object> map = new LinkedHashMap<>();
+        while (true) {
+            int t = in.readByte();
+            if (t == 0) break;
+            String name = in.readUTF();
+            map.put(name, readTagPayload(in, t));
+        }
+        return map;
+    }
+
     private static Map<String, Object> readRoot(byte[] data) throws Exception {
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(data));
         int t = in.readByte();
         in.readUTF(); // root name
         if (t != 10) throw new IllegalStateException("root not compound");
-        return (Map<String, Object>) readTagPayload(in, 10);
+        return readCompound(in);
+    }
+
+    private static Map<String, Object> asCompound(Map<?, ?> source) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (var entry : source.entrySet()) {
+            result.put(String.class.cast(entry.getKey()), entry.getValue());
+        }
+        return result;
     }
 
     // ---- GenericNBTCompound over the minimal model (mirrors fabric NBT wrapper semantics) ----
@@ -128,7 +138,7 @@ class Real263ChunkParseTest {
         @Override public long[] getLongArray(String s) { Object o = map.get(s); return (o instanceof long[] a) ? a : new long[0]; }
         @Override public GenericNBTCompound getCompound(String s) {
             Object o = map.get(s);
-            return (o instanceof Map<?, ?> m) ? new MapCompound((Map<String, Object>) m) : new MapCompound(Map.of());
+            return (o instanceof Map<?, ?> m) ? new MapCompound(asCompound(m)) : new MapCompound(Map.of());
         }
         @Override public GenericNBTList getList(String s, int i) {
             Object o = map.get(s);
@@ -152,7 +162,7 @@ class Real263ChunkParseTest {
         @Override public GenericNBTCompound getCompound(int idx) {
             Object o = l.values().get(idx);
             if (o instanceof Map<?, ?> m) {
-                Map<String, Object> mm = (Map<String, Object>) m;
+                Map<String, Object> mm = asCompound(m);
                 // Mirror fabric wrapper: bare-string-ish entries expose their single value under Name
                 String scalar = null;
                 if (!mm.containsKey("id") && !mm.containsKey("Name") && mm.size() == 1) {
@@ -280,10 +290,10 @@ class Real263ChunkParseTest {
                 Object secs = root.get("sections");
                 if (secs instanceof NbtList sl) {
                     for (Object so : sl.values()) {
-                        Map<String, Object> sec = (Map<String, Object>) so;
+                        Map<?, ?> sec = (Map<?, ?>) so;
                         Object bio = sec.get("biomes");
-                        if (!(bio instanceof Map<?, ?>)) continue;
-                        Object pal = ((Map<String, Object>) bio).get("palette");
+                        if (!(bio instanceof Map<?, ?> biome)) continue;
+                        Object pal = biome.get("palette");
                         if (!(pal instanceof NbtList pl)) continue;
                         for (Object po : pl.values()) {
                             String rl = (po instanceof NbtString s) ? s.value() : "";

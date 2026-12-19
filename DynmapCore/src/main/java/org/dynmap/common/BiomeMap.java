@@ -178,8 +178,8 @@ public class BiomeMap {
     
     private BiomeMap(int idx, String id, double tmp, double rain, int waterColorMultiplier, int grassmult, int foliagemult, String rl) {
         /* Clamp values : we use raw values from MC code, which are clamped during color mapping only */
-        setTemperature(tmp);
-        setRainfall(rain);
+        initializeTemperature(tmp);
+        initializeRainfall(rain);
         this.watercolormult = waterColorMultiplier;
         this.grassmult = encodeColorMult(grassmult);
         this.foliagemult = encodeColorMult(foliagemult);
@@ -206,30 +206,36 @@ public class BiomeMap {
         	idx++;  /* Insert one after ID value - null is zero index */
         }
         this.index = idx;
+        this.resourcelocation = rl;
+        // Constructors register each biome immediately. Assign all final fields before either lookup exposes it.
         if (idx >= 0) {
         	resizeIfNeeded(idx);
         	biome_by_index[idx] = this;
         }
-        this.resourcelocation = rl;
         if (rl != null) {
         	biome_by_rl.put(rl, this);
         }
     }
+    @SuppressWarnings("this-escape")
     public BiomeMap(int idx, String id) {
         this(idx, id, 0.5, 0.5, 0xFFFFFF, 0, 0, null);
     }
+    @SuppressWarnings("this-escape")
     public BiomeMap(int idx, String id, String rl) {
         this(idx, id, 0.5, 0.5, 0xFFFFFF, 0, 0, rl);
     }
     
+    @SuppressWarnings("this-escape")
     public BiomeMap(int idx, String id, double tmp, double rain) {
         this(idx, id, tmp, rain, 0xFFFFFF, 0, 0, null);
     }
 
+    @SuppressWarnings("this-escape")
     public BiomeMap(int idx, String id, double tmp, double rain, String rl) {
         this(idx, id, tmp, rain, 0xFFFFFF, 0, 0, rl);
     }
 
+    @SuppressWarnings("this-escape")
     public BiomeMap(String id, double tmp, double rain, String rl) {
         this(NO_INDEX, id, tmp, rain, 0xFFFFFF, 0, 0, rl);	// No index
     }
@@ -456,12 +462,18 @@ public class BiomeMap {
         this.foliagemult = encodeColorMult(foliagemult);
     }
     public void setTemperature(double tmp) {
+        initializeTemperature(tmp);
+    }
+    private void initializeTemperature(double tmp) {
         if(tmp < 0.0) tmp = 0.0;
         if(tmp > 1.0) tmp = 1.0;
         this.tmp = tmp;
         this.biomeindex256 = this.biomeLookup(256);
     }
     public void setRainfall(double rain) {
+        initializeRainfall(rain);
+    }
+    private void initializeRainfall(double rain) {
         if(rain < 0.0) rain = 0.0;
         if(rain > 1.0) rain = 1.0;
         this.rain = rain;

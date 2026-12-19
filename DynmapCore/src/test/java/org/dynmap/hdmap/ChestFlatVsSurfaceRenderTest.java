@@ -491,7 +491,9 @@ class ChestFlatVsSurfaceRenderTest {
         java.util.Set<Integer> dumpedFaces = new java.util.HashSet<>();
         boolean dumpTiles = target.blockName.contains("copper_golem_statue");
         Map<String, double[]> patchExtents = new java.util.TreeMap<>();
-        java.util.List<Hit>[][] pipeHits = new java.util.ArrayList[tileSize][tileSize];
+        // Each populated cell receives only an ArrayList<Hit>.
+        @SuppressWarnings("unchecked")
+        java.util.List<Hit>[][] pipeHits = (java.util.List<Hit>[][]) new java.util.ArrayList<?>[tileSize][tileSize];
 
         for (int px = 0; px < tileSize; px += 1) {
             double pxc = xbase + px + 0.5;

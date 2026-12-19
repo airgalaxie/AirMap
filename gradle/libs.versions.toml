@@ -2,23 +2,24 @@
 # Fabric artifact version (JAR name + fabric.mod.json). The Minecraft version is not
 # part of this name: it is declared by minecraftRuntime in fabric.mod.json, so the
 # 26.x suffix marks a runtime range rather than a build target.
-airmap = "2.5.2"
+airmap = "2.5.3"
 # Version string of the standalone Paper adapter (JAR name + paper-plugin.yml)
-airmapPaper = "2.5.2-26.4"
+airmapPaper = "2.5.3-26.4.1"
 javaBuild = "27"
 javaTarget = "25"
 shadow = "9.6.1"
-dynmap = "3.9-SNAPSHOT" # Dynmap last version use by runtime
+dynmap = "3.9-SNAPSHOT" # Runtime compatibility and resource version
+dynmapArtifact = "3.9.0-SNAPSHOT" # SemVer for Gradle artifacts and Fabric metadata
 # Paper platform: central version definition for the adapter
-paper = "26.4.build.+"
+paper = "26.4.1.build.+"
 paperweightUserdev = "2.0.0-beta.+"
 pluginYmlPaper = "0.9.0"
-minecraft = "26.4" # Minecraft last Dev Version
+minecraft = "26.4.1" # Minecraft last Dev Version
 # Version id the target server reports at runtime (Fabric Loader); may differ from the build version
-minecraftRuntime = "26.4" # -alpha.x: id of the alpha build
+minecraftRuntime = "26.4.1" # -alpha.x: id of the alpha build
 fabricLoader = "0.20.1"
-fabricApi = "0.169.3+26.4"
-fabricLoom = "1.19-SNAPSHOT"
+fabricApi = "0.170.0+26.4.1"
+fabricLoom = "1.20-SNAPSHOT"
 jsr305 = "3.0.2"
 snakeYaml = "2.7" # upgrade From 1.23
 owaspHtmlSanitizer = "20261110.1"
@@ -27,8 +28,8 @@ luckperms = "5.5"
 vault = "1.7.1"
 groupManager = "2.10.1"
 mariadbJavaClient = "4.0.0"
-junit = "6.1.3"
-mockito = "5.24.0"
+junit = "6.2.0-M1"
+mockito = "5.25.0"
 
 [libraries]
 fabricLoader = { group = "net.fabricmc", name = "fabric-loader", version.ref = "fabricLoader" }

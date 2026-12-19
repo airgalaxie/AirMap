@@ -707,5 +707,12 @@ final class MinecraftModelLoader {
     private record WeightedAppliedModels(List<AppliedModel> models, List<Integer> weights){}
     private record ModelGeometry(PatchDefinition[] patches, EnumSet<BlockStep> opaqueCubeFaces,
             boolean occluding){}
-    private static final class ModelException extends RuntimeException { ModelException(IOException cause){super(cause);} }
+    private static final class ModelException extends RuntimeException {
+        @java.io.Serial
+        private static final long serialVersionUID = 1L;
+
+        ModelException(IOException cause) {
+            super(cause);
+        }
+    }
 }

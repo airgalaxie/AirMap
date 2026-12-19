@@ -11,6 +11,7 @@ import net.minecraft.world.level.border.WorldBorder;
 import org.dynmap.DynmapChunk;
 import org.dynmap.DynmapLocation;
 import org.dynmap.DynmapWorld;
+import org.dynmap.WorldIdentifier;
 import org.dynmap.utils.MapChunkCache;
 import org.dynmap.utils.Polygon;
 
@@ -109,15 +110,14 @@ public class FabricWorld extends DynmapWorld {
                 w.dimension().identifier().getPath(),
                 w.getMinY());
         legacyNames = getLegacyLevelNames(w);
-        storageName = getStorageName(getLevelName(w));
-        setLevelLoaded(w);
+        storageName = getStorageName(WorldIdentifier.canonicalId(getLevelName(w)));
+        initializeLevel(w);
     }
 
     public FabricWorld(DynmapPlugin plugin, String name, int height, int sealevel, boolean nether, boolean the_end, String deftitle, int miny) {
-        super(getCanonicalLevelName(name), (height > maxLevelHeight) ? maxLevelHeight : height, sealevel, miny);
+        super(getCanonicalLevelName(name), (height > maxLevelHeight) ? maxLevelHeight : height, sealevel, miny, deftitle);
         this.plugin = plugin;
         world = null;
-        setTitle(deftitle);
         isnether = nether;
         istheend = the_end;
         skylight = !(isnether || istheend);
@@ -210,8 +210,12 @@ public class FabricWorld extends DynmapWorld {
 
     /* Set world to loaded */
     public void setLevelLoaded(Level w) {
-        world = w;
         storageName = getStorageName(getName());
+        initializeLevel(w);
+    }
+
+    private void initializeLevel(Level w) {
+        world = w;
         legacyNames = getLegacyLevelNames(w);
         this.sealevel = w.getSeaLevel();   // Read actual current sealevel from world
         // Update lighting table
@@ -222,7 +226,7 @@ public class FabricWorld extends DynmapWorld {
             // updates the curve; in that case we should reflect the changes.
             float value = (float) lightLevel / 15.0f;
             float brightness = value / (4.0f - 3.0f * value);
-            this.setBrightnessTableEntry(lightLevel, Mth.lerp(w.dimensionType().ambientLight(), brightness, 1.0F));
+            brightnessTable[lightLevel] = scaleBrightness(Mth.lerp(w.dimensionType().ambientLight(), brightness, 1.0F));
         }
     }
 

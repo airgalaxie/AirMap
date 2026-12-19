@@ -34,6 +34,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
@@ -413,7 +414,7 @@ public class FabricServer extends DynmapServerInterface {
         long elapsed = cur_tick_starttime - plugin.lasttick;
         plugin.lasttick = cur_tick_starttime;
         plugin.avgticklen = ((plugin.avgticklen * 99) / 100) + (elapsed / 100);
-        plugin.tps = (double) 1E9 / (double) plugin.avgticklen;
+        plugin.tps = 1E9 / plugin.avgticklen;
         // Tick core
         if (plugin.core != null) {
             plugin.core.serverTick(plugin.tps);
@@ -489,7 +490,7 @@ public class FabricServer extends DynmapServerInterface {
     public File getModContainerFile(String name) {
         Optional<ModContainer> container = getModContainerById(name);    // Try case sensitive lookup
         if (container.isPresent()) {
-            Path path = container.get().getRootPath();
+            Path path = container.get().getRootPaths().getFirst();
             if (path.getFileSystem().provider().getScheme().equals("jar")) {
                 path = Paths.get(path.getFileSystem().toString());
             }
@@ -527,7 +528,9 @@ public class FabricServer extends DynmapServerInterface {
             final String finalRname = rname;
             return getModContainerById(modid).map(container -> {
                 try {
-                    return Files.newInputStream(container.getPath(finalRname));
+                    Path path = container.findPath(finalRname)
+                            .orElseThrow(() -> new NoSuchFileException(finalRname));
+                    return Files.newInputStream(path);
                 } catch (IOException e) {
                     Log.severe("Failed to load resource of mod :" + finalModid, e);
                     return null;

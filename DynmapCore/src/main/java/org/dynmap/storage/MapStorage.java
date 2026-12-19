@@ -326,7 +326,7 @@ public abstract class MapStorage {
     }
 
     private static void replaceLiveFile(File f, byte[] b, int len, boolean verifyJson) throws IOException {
-        File ftmp = new File(f.getParentFile(), f.getName() + "." + Thread.currentThread().getId() + "." + System.nanoTime() + ".tmp");
+        File ftmp = new File(f.getParentFile(), f.getName() + "." + Thread.currentThread().threadId() + "." + System.nanoTime() + ".tmp");
         try {
             try (RandomAccessFile fos = new RandomAccessFile(ftmp, "rw")) {
                 fos.setLength(0);

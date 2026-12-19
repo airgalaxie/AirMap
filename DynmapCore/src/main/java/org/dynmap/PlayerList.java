@@ -30,7 +30,7 @@ public class PlayerList {
         this.server = server;
         this.hiddenPlayersFile = hiddenPlayersFile;
         this.configuration = configuration;
-        updateOnlinePlayers(null);
+        refreshOnlinePlayers(null);
     }
 
     public void save() {
@@ -179,7 +179,11 @@ public class PlayerList {
     /**
      * Call this from server thread to update player list safely
      */
-    void updateOnlinePlayers(String skipone) {    
+    void updateOnlinePlayers(String skipone) {
+        refreshOnlinePlayers(skipone);
+    }
+
+    private void refreshOnlinePlayers(String skipone) {
         DynmapPlayer[] players = server.getOnlinePlayers();
         DynmapPlayer[] pl = new DynmapPlayer[players.length];
         System.arraycopy(players, 0, pl, 0, pl.length);

@@ -148,8 +148,8 @@ public class HDMap extends MapType {
             this.mapzoomin = this.boostzoom;
         }
         this.append_to_world = configuration.getString("append_to_world", "");
-        setTileUpdateDelay(configuration.getInteger("tileupdatedelay", -1));
-        setReadOnly(configuration.getBoolean("readonly", false));
+        this.tileupdatedelay = configuration.getInteger("tileupdatedelay", -1);
+        this.is_readonly = configuration.getBoolean("readonly", false);
     }
 
     @Override

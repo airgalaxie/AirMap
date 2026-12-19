@@ -28,7 +28,7 @@ public class DynmapMod implements ModInitializer {
     public void onInitialize() {
         instance = this;
 
-        Path path = MOD_CONTAINER.getRootPath();
+        Path path = MOD_CONTAINER.getRootPaths().getFirst();
         try {
             jarfile = new File(DynmapCore.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         } catch (URISyntaxException e) {

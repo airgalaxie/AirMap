@@ -69,11 +69,15 @@ public class ConfigurationNode implements Map<String, Object> {
     }
     
     public ConfigurationNode(InputStream in) {
-        load(in);
+        loadStream(in);
+    }
+
+    public boolean load(InputStream in) {
+        return loadStream(in);
     }
 
     @SuppressWarnings("unchecked")
-    public boolean load(InputStream in) {
+    private boolean loadStream(InputStream in) {
         initparse();
         
         Object o = yaml.load(new UnicodeReader(in));

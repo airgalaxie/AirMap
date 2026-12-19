@@ -111,6 +111,12 @@ public class DynmapPlugin {
 
     public static DynmapBlockState[] stateByID;
 
+    // Minecraft 26.4.1's FluidRenderer uses isSolid() for neighboring block heights.
+    @SuppressWarnings("deprecation")
+    private static boolean isLegacySolid(BlockState state) {
+        return state.isSolid();
+    }
+
     /**
      * Initialize block states (org.dynmap.blockstate.DynmapBlockState)
      */
@@ -166,7 +172,7 @@ public class DynmapPlugin {
                 bld.setMaterial(bs.getSounds()
                         .map(soundKey -> soundKey.identifier().toString())
                         .orElse(""));
-				if (bs.isSolid()) { bld.setSolid(); }
+				if (isLegacySolid(bs)) { bld.setSolid(); }
 				if (bs.isAir()) { bld.setAir(); }
 				if (bs.is(BlockTags.LOGS)) { bld.setLog(); }
 				if (bs.is(BlockTags.LEAVES)) { bld.setLeaves(); }

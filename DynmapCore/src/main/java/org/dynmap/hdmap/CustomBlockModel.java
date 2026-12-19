@@ -12,6 +12,9 @@ import org.dynmap.renderer.RenderPatch;
 public class CustomBlockModel extends HDBlockModel {
     public CustomRenderer render;
 
+    // Registration follows successful renderer setup as the final constructor step.
+    // HDBlockModels.loadModels() serializes internal model loading.
+    @SuppressWarnings("this-escape")
     public CustomBlockModel(DynmapBlockState bstate, BitSet databits, String classname, Map<String,String> classparm, String blockset) {
         super(blockset);
         try {

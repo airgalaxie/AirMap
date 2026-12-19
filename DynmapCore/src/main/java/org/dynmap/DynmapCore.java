@@ -145,6 +145,8 @@ public class DynmapCore implements DynmapCommonAPI {
     public ConfigurationNode configuration;
     public ConfigurationNode world_config;
     public ComponentManager componentManager = new ComponentManager();
+    // The listener manager only stores this reference until listeners are added.
+    @SuppressWarnings("this-escape")
     public DynmapListenerManager listenerManager = new DynmapListenerManager(this);
     public PlayerFaces playerfacemgr;
     public SkinUrlProvider skinUrlProvider;
@@ -997,7 +999,7 @@ public class DynmapCore implements DynmapCommonAPI {
         Debug.clearDebuggers();
         for (ConfigurationNode debuggerConfiguration : debuggersConfiguration) {
             try {
-                Class<?> debuggerClass = Class.forName((String) debuggerConfiguration.getString("class"));
+                Class<?> debuggerClass = Class.forName(debuggerConfiguration.getString("class"));
                 Constructor<?> constructor = debuggerClass.getConstructor(DynmapCore.class, ConfigurationNode.class);
                 Debugger debugger = (Debugger) constructor.newInstance(this, debuggerConfiguration);
                 Debug.addDebugger(debugger);

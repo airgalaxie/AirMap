@@ -2,6 +2,10 @@ plugins {
     `kotlin-dsl`
 }
 
+kotlin {
+    jvmToolchain(libs.versions.javaTarget.get().toInt())
+}
+
 repositories {
     mavenCentral()
     maven { url = uri("https://jitpack.io") }
