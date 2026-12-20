@@ -24,6 +24,7 @@ import org.dynmap.DynmapCore;
 import org.dynmap.Log;
 import org.dynmap.MapManager;
 import org.dynmap.common.BiomeMap;
+import org.dynmap.common.chunk.GenericMapChunkCache;
 import org.dynmap.common.DynmapCommandSender;
 import org.dynmap.exporter.OBJExport;
 import org.dynmap.renderer.CustomColorMultiplier;
@@ -56,6 +57,7 @@ public class TexturePack {
 
     private static final String GRASSCOLOR_PNG = "misc/grasscolor.png";
     private static final String GRASSCOLOR_RP_PNG = "assets/minecraft/textures/colormap/grass.png";
+    private static final String DRY_FOLIAGE_PNG = "assets/minecraft/textures/colormap/dry_foliage.png";
     private static final String FOLIAGECOLOR_PNG = "misc/foliagecolor.png";
     private static final String FOLIAGECOLOR_RP_PNG = "assets/minecraft/textures/colormap/foliage.png";
     private static final String WATERCOLORX_PNG = "misc/watercolorX.png";
@@ -98,6 +100,7 @@ public class TexturePack {
     public static final int COLORMOD_WATERTONED270 = 20; // WATERTONED + ROT270 
     public static final int COLORMOD_MULTTONED_CLEARINSIDE = 21; // MULTTONED + CLEARINSIDE
     public static final int COLORMOD_FOLIAGEMULTTONED = 22; // FOLIAGETONED + colorMult or custColorMult
+    static final int COLORMOD_DRY_FOLIAGE = 23;
     
     private static final int COLORMOD_MULT_FILE = 1000;
     public static final int COLORMOD_MULT_INTERNAL = 1000000;
@@ -397,7 +400,8 @@ public class TexturePack {
     private static final int IMG_PINECOLOR = 9;
     private static final int IMG_BIRCHCOLOR = 10;
     
-    private static final int IMG_CNT = 11;
+    private static final int IMG_DRY_FOLIAGE = 11;
+    private static final int IMG_CNT = 12;
     /* 0-(IMG_CNT-1) are fixed, IMG_CNT+x is dynamic file x */
     private LoadedImage[] imgs;
 
@@ -579,56 +583,58 @@ public class TexturePack {
             }
             /* Find and load terrain */
             loadTerrain(is_rp);
-            /* Try to find and load misc/grasscolor.png */
-            is = tpl.openTPResource(GRASSCOLOR_PNG, GRASSCOLOR_RP_PNG);
+            /* Load Minecraft grass colormap first; legacy misc is fallback only. */
+            is = tpl.openTPResource(GRASSCOLOR_RP_PNG, GRASSCOLOR_PNG);
             if (is != null) {
                 loadBiomeShadingImage(is, IMG_GRASSCOLOR, GRASSCOLOR_RP_PNG, "minecraft");
                 tpl.closeResource(is);
             }
             else {
-                Log.severe("Grass colormap not found (" + GRASSCOLOR_PNG + " nor " + GRASSCOLOR_RP_PNG
+                Log.severe("Grass colormap not found (" + GRASSCOLOR_RP_PNG + " nor " + GRASSCOLOR_PNG
                         + ") - grass will render untinted!");
             }
-            /* Try to find and load misc/foliagecolor.png */
-            is = tpl.openTPResource(FOLIAGECOLOR_PNG, FOLIAGECOLOR_RP_PNG);
+            /* Load Minecraft foliage colormap first; legacy misc is fallback only. */
+            is = tpl.openTPResource(FOLIAGECOLOR_RP_PNG, FOLIAGECOLOR_PNG);
             if (is != null) {
                 loadBiomeShadingImage(is, IMG_FOLIAGECOLOR, FOLIAGECOLOR_RP_PNG, "minecraft");
                 tpl.closeResource(is);
             }
             else {
-                Log.severe("Foliage colormap not found (" + FOLIAGECOLOR_PNG + " nor " + FOLIAGECOLOR_RP_PNG
+                Log.severe("Foliage colormap not found (" + FOLIAGECOLOR_RP_PNG + " nor " + FOLIAGECOLOR_PNG
                         + ") - leaves will render untinted!");
             }
+            try (InputStream dry = tpl.openTPResource(DRY_FOLIAGE_PNG)) {
+                if (dry != null) loadBiomeShadingImage(dry, IMG_DRY_FOLIAGE, DRY_FOLIAGE_PNG, "minecraft");
+            }
             /* Try to find and load misc/swampgrasscolor.png */
-            is = tpl.openTPResource(SWAMPGRASSCOLOR_PNG, SWAMPGRASSCOLOR_RP_PNG);
+            is = tpl.openTPResource(SWAMPGRASSCOLOR_RP_PNG, SWAMPGRASSCOLOR_PNG);
             if (is != null) {
                 loadBiomeShadingImage(is, IMG_SWAMPGRASSCOLOR, SWAMPGRASSCOLOR_RP_PNG, "minecraft");
                 tpl.closeResource(is);
             }
             /* Try to find and load misc/swampfoliagecolor.png */
-            is = tpl.openTPResource(SWAMPFOLIAGECOLOR_PNG, SWAMPFOLIAGECOLOR_RP_PNG);
+            is = tpl.openTPResource(SWAMPFOLIAGECOLOR_RP_PNG, SWAMPFOLIAGECOLOR_PNG);
             if (is != null) {
                 loadBiomeShadingImage(is, IMG_SWAMPFOLIAGECOLOR, SWAMPFOLIAGECOLOR_RP_PNG, "minecraft");
                 tpl.closeResource(is);
             }
-            /* Try to find and load misc/watercolor.png */
-            is = tpl.openTPResource(WATERCOLORX_PNG, WATERCOLORX_RP_PNG);
+            /* Load MC/legacy water colormap only as fallback (MC uses biome water color). */
+            is = tpl.openTPResource(WATERCOLORX_RP_PNG, WATERCOLORX_PNG);
             if (is == null) {
-                /* Try to find and load colormap/water.png */
-                is = tpl.openTPResource(WATERCOLORX_PNG, WATERCOLORX2_RP_PNG);
+                is = tpl.openTPResource(WATERCOLORX2_RP_PNG, WATERCOLORX_PNG);
             }
             if (is != null) {
                 loadBiomeShadingImage(is, IMG_WATERCOLORX, WATERCOLORX_RP_PNG, "minecraft");
                 tpl.closeResource(is);
             }
-            /* Try to find pine.png */
-            is = tpl.openTPResource(PINECOLOR_PNG, PINECOLOR_RP_PNG);
+            /* Pine/birch: MC constants are source of truth; optional textures only as fallback. */
+            is = tpl.openTPResource(PINECOLOR_RP_PNG, PINECOLOR_PNG);
             if (is != null) {
                 loadBiomeShadingImage(is, IMG_PINECOLOR, PINECOLOR_RP_PNG, "minecraft");
                 tpl.closeResource(is);
             }
             /* Try to find birch.png */
-            is = tpl.openTPResource(BIRCHCOLOR_PNG, BIRCHCOLOR_RP_PNG);
+            is = tpl.openTPResource(BIRCHCOLOR_RP_PNG, BIRCHCOLOR_PNG);
             if (is != null) {
                 loadBiomeShadingImage(is, IMG_BIRCHCOLOR, BIRCHCOLOR_RP_PNG, "minecraft");
                 tpl.closeResource(is);
@@ -1821,6 +1827,16 @@ public class TexturePack {
                         clrmult = imgs[IMG_GRASSCOLOR].trivial_color;
                     }
                     break;
+                case COLORMOD_DRY_FOLIAGE:
+                    LoadedImage dry = imgs[IMG_DRY_FOLIAGE];
+                    if (!ss.do_biome_shading) {
+                        clrmult = dry == null ? BiomeMap.DEFAULT_DRY_FOLIAGE : dry.trivial_color;
+                    } else if (mapiter instanceof GenericMapChunkCache.OurMapIterator iterator) {
+                        clrmult = iterator.getSmoothDryFoliageColorMultiplier(dry == null ? null : dry.argb);
+                    } else {
+                        clrmult = mapiter.getBiome().getDryFoliageColor(dry == null ? null : dry.argb);
+                    }
+                    break;
                 case COLORMOD_FOLIAGETONED:
                 case COLORMOD_FOLIAGETONED270:
                     if(ss.do_biome_shading) {
@@ -2092,26 +2108,56 @@ public class TexturePack {
     }
 
     static int applyMinecraftTint(int texture, DynmapBlockState state, int tintIndex) {
-        if (tintIndex < 0) return texture;
-        int modifier;
-        if (state.isWaterFilled()) {
-            modifier = COLORMOD_WATERTONED;
-        } else if (state.isLeaves()) {
-            modifier = switch (state.blockName) {
-                case "minecraft:oak_leaves", "minecraft:jungle_leaves", "minecraft:acacia_leaves",
-                     "minecraft:dark_oak_leaves", "minecraft:mangrove_leaves" -> COLORMOD_FOLIAGETONED;
-                case "minecraft:spruce_leaves" -> COLORMOD_PINETONED;
-                case "minecraft:birch_leaves" -> COLORMOD_BIRCHTONED;
-                default -> 0;
-            };
-        } else {
-            modifier = COLORMOD_GRASSTONED;
+        // Minecraft 26.4.1 BlockColors registers grass on layer 1 of flower beds only.
+        if (tintIndex == 1 && ("minecraft:pink_petals".equals(state.blockName)
+                || "minecraft:wildflowers".equals(state.blockName))) {
+            return texture + COLORMOD_GRASSTONED * COLORMOD_MULT_INTERNAL;
         }
+        if (tintIndex != 0) return texture;
+        int modifier = switch (state.blockName) {
+            case "minecraft:grass_block", "minecraft:short_grass", "minecraft:tall_grass",
+                 "minecraft:fern", "minecraft:large_fern", "minecraft:potted_fern",
+                 "minecraft:bush", "minecraft:sugar_cane" -> COLORMOD_GRASSTONED;
+            case "minecraft:oak_leaves", "minecraft:jungle_leaves", "minecraft:acacia_leaves",
+                 "minecraft:dark_oak_leaves", "minecraft:mangrove_leaves", "minecraft:vine" -> COLORMOD_FOLIAGETONED;
+            case "minecraft:spruce_leaves" -> COLORMOD_PINETONED;
+            case "minecraft:birch_leaves" -> COLORMOD_BIRCHTONED;
+            case "minecraft:leaf_litter" -> COLORMOD_DRY_FOLIAGE;
+            case "minecraft:water", "minecraft:water_cauldron", "minecraft:bubble_column" -> COLORMOD_WATERTONED;
+            case "minecraft:redstone_wire", "minecraft:melon_stem", "minecraft:pumpkin_stem",
+                 "minecraft:attached_melon_stem", "minecraft:attached_pumpkin_stem", "minecraft:lily_pad" -> COLORMOD_MULTTONED;
+            default -> 0;
+        };
         return texture + modifier * COLORMOD_MULT_INTERNAL;
     }
 
+    private static int stateNumber(DynmapBlockState state, String prefix) {
+        for (String property : state.stateList) {
+            if (property.startsWith(prefix)) return Integer.parseInt(property.substring(prefix.length()));
+        }
+        return 0;
+    }
+
+    private static int redstoneColor(int power) {
+        // Minecraft 26.4.1 RedstoneWireBlock. Blue is zero at all 16 levels.
+        float strength = power / 15.0f;
+        int red = (int) (255 * (strength * 0.6f + (power > 0 ? 0.4f : 0.3f)));
+        int green = (int) (255 * Math.max(0, strength * strength * 0.7f - 0.5f));
+        return (red << 16) | (green << 8);
+    }
+
     static void registerMinecraftState(DynmapBlockState state, int[] textures, BlockTransparency transparency) {
-        HDBlockStateTextureMap map = new HDBlockStateTextureMap(textures, null, 0, null, "minecraft-json", true, null, transparency);
+        int color = switch (state.blockName) {
+            case "minecraft:redstone_wire" -> redstoneColor(stateNumber(state, "power="));
+            case "minecraft:melon_stem", "minecraft:pumpkin_stem" -> {
+                int age = stateNumber(state, "age=");
+                yield (age * 32 << 16) | ((255 - age * 8) << 8) | (age * 4);
+            }
+            case "minecraft:attached_melon_stem", "minecraft:attached_pumpkin_stem" -> 0xE0C71C;
+            case "minecraft:lily_pad" -> 0x208030;
+            default -> 0;
+        };
+        HDBlockStateTextureMap map = new HDBlockStateTextureMap(textures, null, color, null, "minecraft-json", true, null, transparency);
         HDBlockStateTextureMap.copyToStateIndex(state, map, transparency);
     }
     
@@ -2439,6 +2485,10 @@ public class TexturePack {
                         else {
                             mult = getBiomeTonedColor(imgs[IMG_GRASSCOLOR], -1, bio, blk);
                         }
+                        break;
+                    case COLORMOD_DRY_FOLIAGE:
+                        LoadedImage dry = imgs[IMG_DRY_FOLIAGE];
+                        mult = mapiter.getBiome().getDryFoliageColor(dry == null ? null : dry.argb);
                         break;
                     case COLORMOD_FOLIAGETONED:
                     case COLORMOD_FOLIAGETONED270:

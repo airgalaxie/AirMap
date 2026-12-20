@@ -223,6 +223,14 @@ public abstract class GenericMapChunkCache extends MapChunkCache {
 
 		@Override
 		public final int getSmoothFoliageColorMultiplier(int[] colormap) {
+			return smoothFoliageColor(colormap, false);
+		}
+
+		public final int getSmoothDryFoliageColorMultiplier(int[] colormap) {
+			return smoothFoliageColor(colormap, true);
+		}
+
+		private int smoothFoliageColor(int[] colormap, boolean dry) {
 			int mult = 0xFFFFFF;
 
 			try {
@@ -234,7 +242,8 @@ public abstract class GenericMapChunkCache extends MapChunkCache {
 					for (int dz = -1; dz <= 1; dz++) {
 						BiomeMap bm = getBiomeRel(dx, dz);
 						if (bm == BiomeMap.NULL) continue; 
-						int rmult = getFoliageColor(bm, colormap, getX() + dx, getZ() + dz);
+						int rmult = dry ? bm.getDryFoliageColor(colormap)
+								: getFoliageColor(bm, colormap, getX() + dx, getZ() + dz);
 						raccum += (rmult >> 16) & 0xFF;
 						gaccum += (rmult >> 8) & 0xFF;
 						baccum += rmult & 0xFF;

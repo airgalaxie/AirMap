@@ -60,6 +60,15 @@ public class TexturePackLoader {
     }
     
     public InputStream openModTPResource(String rname, String modname) {
+        // Minecraft resources first (never before Minecraft).
+        InputStream is = null;
+        if (rname.startsWith("assets/")) {
+            String[] parts = rname.substring(7).split("/", 2);
+            if (parts.length == 2) try { is = core.getMinecraftResourceProvider().open(parts[0] + ":" + parts[1]); } catch (IOException ignored) { }
+        }
+        if (is != null) {
+            return new BufferedInputStream(is);
+        }
         try {
             if (zf != null) {
                 ZipEntry ze = zf.getEntry(rname);
@@ -76,11 +85,6 @@ public class TexturePackLoader {
         } catch (IOException iox) {
         }
         // Fall through - load as resource from mod, if possible, or from jar
-        InputStream is = null;
-        if (rname.startsWith("assets/")) {
-            String[] parts = rname.substring(7).split("/", 2);
-            if (parts.length == 2) try { is = core.getMinecraftResourceProvider().open(parts[0] + ":" + parts[1]); } catch (IOException ignored) { }
-        }
         if (is == null) is = dsi.openResource(modname, rname);
         if (is != null) { 
             return new BufferedInputStream(is);

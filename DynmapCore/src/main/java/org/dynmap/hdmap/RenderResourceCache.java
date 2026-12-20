@@ -17,6 +17,7 @@ import java.security.DigestInputStream;
 import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -94,10 +95,16 @@ final class RenderResourceCache {
     }
 
     static String fingerprint(MinecraftResourceProvider resources) throws IOException {
+        return fingerprint(resources, LocalDate.now());
+    }
+
+    static String fingerprint(MinecraftResourceProvider resources, LocalDate now) throws IOException {
         MessageDigest digest = digest();
         try (var out = new DataOutputStream(new DigestOutputStream(OutputStream.nullOutputStream(), digest))) {
             out.writeInt(FORMAT);
             out.writeUTF(resources.fingerprint());
+            // Item models can select textures by local_time: cached patches bake that choice.
+            out.writeUTF(now.toString());
             // Hash actual code and bundled resources, rather than trusting version labels or timestamps.
             var origins = new LinkedHashSet<Path>();
             try {

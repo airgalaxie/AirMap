@@ -668,6 +668,7 @@ public class DynmapPlugin extends JavaPlugin implements DynmapAPI {
                 }
                 int grassColor = helper.getBiomeBaseGrassColor(bb);
                 if (grassColor != -1) bmap.setGrassColorOverride(grassColor);
+                bmap.setDryFoliageColorOverride(helper.getBiomeBaseDryFoliageColor(bb));
                 int foliageColor = helper.getBiomeBaseFoliageColor(bb);
                 if (foliageColor != -1) bmap.setFoliageColorOverride(foliageColor);
                 bmap.setGrassColorModifier(helper.getBiomeBaseGrassColorModifier(bb));

@@ -168,6 +168,10 @@ public class BukkitVersionHelper {
         return ((Biome) bb).getSpecialEffects().grassColorOverride().orElse(-1);
     }
 
+    public int getBiomeBaseDryFoliageColor(Object bb) {
+        return ((Biome) bb).getSpecialEffects().dryFoliageColorOverride().orElse(-1);
+    }
+
     public int getBiomeBaseFoliageColor(Object bb) {
         return ((Biome) bb).getSpecialEffects().foliageColorOverride().orElse(-1);
     }

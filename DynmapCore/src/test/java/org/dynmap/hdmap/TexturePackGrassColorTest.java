@@ -1,5 +1,6 @@
 package org.dynmap.hdmap;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.Test;
 class TexturePackGrassColorTest {
     private static final int IMG_GRASSCOLOR = 0;
     private static final int IMG_FOLIAGECOLOR = 1;
+    private static final int IMG_DRY_FOLIAGE = 11;
 
     @Test
     void forestGrassColormapColorIsGreen() throws Exception {
@@ -63,6 +65,11 @@ class TexturePackGrassColorTest {
         assertNotNull(grass, "grass colormap was not loaded");
         assertNotNull(foliage, "foliage colormap was not loaded");
         assertTrue(isLoaded(tp, IMG_GRASSCOLOR), "grass colormap flagged as not loaded");
+
+        try (var stream = core.getMinecraftResourceProvider().open("minecraft:textures/colormap/dry_foliage.png")) {
+            var dry = javax.imageio.ImageIO.read(stream);
+            assertArrayEquals(dry.getRGB(0, 0, 256, 256, null, 0, 256), argb(tp, IMG_DRY_FOLIAGE));
+        }
 
         assertGreenish("forest grass", forestMultiplier(grass));
         assertGreenish("forest foliage", forestMultiplier(foliage));

@@ -46,10 +46,25 @@ class MinecraftModelTintRegistrationTest {
         DynmapBlockState lava = new DynmapBlockState.Builder().setBlockName("minecraft:lava")
                 .setStateName("level=0").build();
 
+        var vine = block("vine", "east=true,north=false,south=false,up=false,west=false");
+        var litter = block("leaf_litter", "facing=north,segment_amount=1");
+        var cauldron = block("water_cauldron", "level=2");
+        var untinted = new DynmapBlockState[]{
+                block("lava_cauldron", ""), block("powder_snow_cauldron", "level=2"),
+                block("bamboo", "age=0,leaves=large,stage=0"), block("bamboo_sapling", ""),
+                block("stonecutter", "facing=north")
+        };
+
         HDBlockStateTextureMap.initializeTable();
         TexturePack.resetFiles();
         HDBlockModels.models_by_id_data = new HDBlockModel[DynmapBlockState.getGlobalIndexMax() + 1];
         new MinecraftModelLoader(core.getMinecraftResourceProvider(), HDBlockModels.getPatchDefinitionFactory()).load();
+
+        assertSomeFacesCarry(vine, TexturePack.COLORMOD_FOLIAGETONED, "vine foliage");
+        assertSomeFacesCarry(litter, TexturePack.COLORMOD_DRY_FOLIAGE, "dry leaf litter");
+        assertSomeFacesCarry(cauldron, TexturePack.COLORMOD_WATERTONED, "cauldron water");
+        assertSomeFacesCarry(cauldron, 0, "cauldron body");
+        for (var block : untinted) assertAllFacesCarry(block, 0, "original texture color");
 
         assertSomeFacesCarry(grassDefault, TexturePack.COLORMOD_GRASSTONED, "untinted grass_block top face");
         assertTrue(HDBlockStateTextureMap.getByBlockState(grassSnowy) == null
@@ -105,6 +120,10 @@ class MinecraftModelTintRegistrationTest {
         HDBlockStateTextureMap lavaMap = HDBlockStateTextureMap.getByBlockState(lava);
         assertNotNull(lavaMap, "lava must get an explicit fluid cube");
         assertEquals(TexturePack.BlockTransparency.OPAQUE, lavaMap.trans, "lava must render opaque");
+    }
+
+    private static DynmapBlockState block(String name, String properties) {
+        return new DynmapBlockState.Builder().setBlockName("minecraft:" + name).setStateName(properties).build();
     }
 
     private static void assertSomeFacesCarry(DynmapBlockState state, int expectedModifier, String message) {

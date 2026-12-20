@@ -380,6 +380,7 @@ public class DynmapPlugin {
                 // Extract vanilla color effects into core data - render pipeline stays platform-independent
                 BiomeSpecialEffects fx = bb.getSpecialEffects();
                 fx.grassColorOverride().ifPresent(bmap::setGrassColorOverride);
+                bmap.setDryFoliageColorOverride(fx.dryFoliageColorOverride().orElse(-1));
                 fx.foliageColorOverride().ifPresent(bmap::setFoliageColorOverride);
                 bmap.setGrassColorModifier(fx.grassColorModifier().getSerializedName());
             }

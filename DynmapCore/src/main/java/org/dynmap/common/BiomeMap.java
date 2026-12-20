@@ -126,6 +126,9 @@ public class BiomeMap {
     /** Explicit grass/foliage colors from vanilla biome JSON (grass_color/foliage_color overrides). */
     private int grassColorOverride = -1;
     private int foliageColorOverride = -1;
+    public static final int DEFAULT_DRY_FOLIAGE = 0x5C3C32;
+    private int dryFoliageColorOverride = -1;
+
     /** Vanilla BiomeSpecialEffects.GrassColorModifier, replicated platform-independently. */
     private GrassColorMode grassMode = GrassColorMode.NONE;
 
@@ -255,6 +258,15 @@ public class BiomeMap {
         if (grassmult == 0) return rawgrassmult;          // common case: no override
         if (grassmult < 0) return -grassmult;             // fixed color (pre-masked at set-time)
         return ((rawgrassmult & 0xfefefe) + grassmult) >> 1;  // blend
+    }
+
+    public final void setDryFoliageColorOverride(int color) {
+        dryFoliageColorOverride = color;
+    }
+
+    public final int getDryFoliageColor(int[] colormap) {
+        if (dryFoliageColorOverride != -1) return dryFoliageColorOverride;
+        return colormap == null ? DEFAULT_DRY_FOLIAGE : colormap[biomeLookup()] & 0xFFFFFF;
     }
 
     /** Explicit vanilla grass_color override, or -1 when the biome uses the colormap. */

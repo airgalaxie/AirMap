@@ -9,6 +9,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -415,30 +417,38 @@ final class MinecraftModelLoader {
                 item = read(namespace(id) + ":items/" + path(id) + ".json");
                 itemModels.put(id, item);
             }
-            return selectSpecial(item.get("model"), properties(state.stateName));
+            return selectSpecial(item.get("model"), properties(state.stateName), LocalDate.now());
         } catch (Exception ignored) {
             missingItemModels.add(id);
             return null;
         }
     }
 
-    private SpecialModel selectSpecial(JsonElement value, Map<String, String> state) {
+    static SpecialModel selectSpecial(JsonElement value, Map<String, String> state, LocalDate now) {
         if (value == null || !value.isJsonObject()) return null;
         JsonObject node = value.getAsJsonObject();
         String type = node.has("type") ? node.get("type").getAsString() : "";
         if (type.endsWith(":special")) return new SpecialModel(node.getAsJsonObject("model"), node.getAsJsonObject("transformation"));
         if (type.endsWith(":select")) {
-            String property = node.has("block_state_property") ? node.get("block_state_property").getAsString() : null;
-            String selected = property == null ? null : state.get(property);
+            String property = node.has("block_state_property") ? node.get("block_state_property").getAsString()
+                    : node.has("property") ? node.get("property").getAsString() : null;
+            String selected;
+            if ("minecraft:local_time".equals(property)) {
+                String pattern = node.has("pattern") ? node.get("pattern").getAsString() : "MM-dd";
+                selected = now.format(DateTimeFormatter.ofPattern(pattern));
+            }
+            else {
+                selected = property == null ? null : state.get(property);
+            }
             if (selected != null && node.has("cases")) for (JsonElement caseValue : node.getAsJsonArray("cases")) {
                 JsonObject candidate = caseValue.getAsJsonObject();
                 JsonElement when = candidate.get("when");
                 if (when != null && ((when.isJsonArray() && contains(when.getAsJsonArray(), selected))
                         || (!when.isJsonArray() && selected.equals(when.getAsString())))) {
-                    return selectSpecial(candidate.get("model"), state);
+                    return selectSpecial(candidate.get("model"), state, now);
                 }
             }
-            return selectSpecial(node.get("fallback"), state);
+            return selectSpecial(node.get("fallback"), state, now);
         }
         return null;
     }
@@ -488,7 +498,7 @@ final class MinecraftModelLoader {
                 v[2] + q[3] * tz + q[0] * ty - q[1] * tx};
     }
 
-    private record SpecialModel(JsonObject model, JsonObject transformation) {}
+    record SpecialModel(JsonObject model, JsonObject transformation) {}
 
     private static boolean contains(JsonArray values, String selected) {
         for (JsonElement value : values) if (selected.equals(value.getAsString())) return true;
