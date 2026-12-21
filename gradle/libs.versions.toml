@@ -2,9 +2,9 @@
 # Fabric artifact version (JAR name + fabric.mod.json). The Minecraft version is not
 # part of this name: it is declared by minecraftRuntime in fabric.mod.json, so the
 # 26.x suffix marks a runtime range rather than a build target.
-airmap = "2.5.3"
+airmap = "2.6.0"
 # Version string of the standalone Paper adapter (JAR name + paper-plugin.yml)
-airmapPaper = "2.5.3-26.4.1"
+airmapPaper = "2.6.0-26.4.1"
 javaBuild = "27"
 javaTarget = "25"
 shadow = "9.6.1"
