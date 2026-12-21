@@ -54,16 +54,16 @@ deftemplatesuffix: hires
 ### Note: changing this value will result in all maps that use the default value being required to be fully rendered
 #defaulttilescale: 0
 
-### Default image format for HDMaps (png, jpg, jpg-q75, jpg-q80, jpg-q85, jpg-q90, jpg-q95, jpg-q100, webp, webp-q75, webp-q80, webp-q85, webp-q90, webp-q95, webp-q100, webp-l),
-### A valid configured value is used exactly as set - AirMap does not optimize quality or prefer webp on its own.
-### Any webp format requires the external tools cwebp and dwebp (https://developers.google.com/speed/webp/download), found on the PATH
-### or configured below via cwebpPath/dwebpPath. If they are not available, AirMap logs a warning and falls back to the existing
-### 'png' format. There is no fallback format besides png.
-### This setting only applies to maps using 'image-format: default' - explicit per-map image-format settings are always respected.
-### Default active in this fork: webp-q80
+### Maps without an explicit format or with 'image-format: default' inherit this setting.
+### Lossless formats are png and webp-l. jpg and webp default to quality 85.
+### For lossy output use jpg-qNN or webp-qNN with NN = 75, 80, 85, 90, 95 or 100.
+### PNG tiles use libdeflate.so.0 level 6 on 64-bit Linux, with Java ImageIO as fallback.
+### WebP uses libwebp.so.7 on little-endian 64-bit Linux, then tries cwebp and dwebp.
+### If neither WebP backend is available when maps load, AirMap selects PNG.
+### See doc/CONFIGURATION.md for Debian packages and log messages.
 image-format: webp-q80
 
-### If cwebp and dwebp are not found on the PATH, set these to their full paths so webp can be used - both tools are required.
+### Optional external fallback: set both full paths if the tools are not on the PATH.
 ### Do not use these settings if the tools are already on the PATH. For Windows, include .exe
 #cwebpPath: /usr/bin/cwebp
 #dwebpPath: /usr/bin/dwebp

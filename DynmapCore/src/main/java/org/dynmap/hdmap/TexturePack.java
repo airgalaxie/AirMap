@@ -45,7 +45,6 @@ import org.dynmap.utils.MapIterator;
  *    custom_lava_flowing.png - custom flowing lava animation (optional)
  *    custom_water_still.png - custom still water animation (optional)
  *    custom_water_flowing.png - custom flowing water animation (optional)
- *    misc/watercolorX.png - custom water color multiplier (optional)
  *    misc/swampgrasscolor.png - tone for grass color in swamps (optional)
  *    misc/swampfoliagecolor.png - tone for leaf color in swamps (optional)
  */
@@ -60,9 +59,6 @@ public class TexturePack {
     private static final String DRY_FOLIAGE_PNG = "assets/minecraft/textures/colormap/dry_foliage.png";
     private static final String FOLIAGECOLOR_PNG = "misc/foliagecolor.png";
     private static final String FOLIAGECOLOR_RP_PNG = "assets/minecraft/textures/colormap/foliage.png";
-    private static final String WATERCOLORX_PNG = "misc/watercolorX.png";
-    private static final String WATERCOLORX_RP_PNG = "assets/minecraft/mcpatcher/colormap/watercolorX.png";
-    private static final String WATERCOLORX2_RP_PNG = "assets/minecraft/mcpatcher/colormap/water.png";
     private static final String CUSTOMLAVASTILL_PNG = "custom_lava_still.png";
     private static final String CUSTOMLAVAFLOWING_PNG = "custom_lava_flowing.png";
     private static final String CUSTOMWATERSTILL_PNG = "custom_water_still.png";
@@ -394,7 +390,6 @@ public class TexturePack {
     private static final int IMG_CUSTOMWATERSTILL = 3;
     private static final int IMG_CUSTOMLAVAMOVING = 4;
     private static final int IMG_CUSTOMLAVASTILL = 5;
-    private static final int IMG_WATERCOLORX = 6;
     private static final int IMG_SWAMPGRASSCOLOR = 7;
     private static final int IMG_SWAMPFOLIAGECOLOR = 8;
     private static final int IMG_PINECOLOR = 9;
@@ -618,15 +613,7 @@ public class TexturePack {
                 loadBiomeShadingImage(is, IMG_SWAMPFOLIAGECOLOR, SWAMPFOLIAGECOLOR_RP_PNG, "minecraft");
                 tpl.closeResource(is);
             }
-            /* Load MC/legacy water colormap only as fallback (MC uses biome water color). */
-            is = tpl.openTPResource(WATERCOLORX_RP_PNG, WATERCOLORX_PNG);
-            if (is == null) {
-                is = tpl.openTPResource(WATERCOLORX2_RP_PNG, WATERCOLORX_PNG);
-            }
-            if (is != null) {
-                loadBiomeShadingImage(is, IMG_WATERCOLORX, WATERCOLORX_RP_PNG, "minecraft");
-                tpl.closeResource(is);
-            }
+            /* Water color comes from Minecraft biome waterColor, not a colormap. */
             /* Pine/birch: MC constants are source of truth; optional textures only as fallback. */
             is = tpl.openTPResource(PINECOLOR_RP_PNG, PINECOLOR_PNG);
             if (is != null) {
@@ -1869,18 +1856,8 @@ public class TexturePack {
 
                 case COLORMOD_WATERTONED:
                 case COLORMOD_WATERTONED270:
-                    if(imgs[IMG_WATERCOLORX] != null) {
-                        if(ss.do_biome_shading) {
-                            clrmult = mapiter.getSmoothWaterColorMultiplier(imgs[IMG_WATERCOLORX].argb);
-                        }
-                        else {
-                            clrmult = imgs[IMG_WATERCOLORX].trivial_color;
-                        }
-                    }
-                    else {
-                        if(ss.do_biome_shading) {
-                            clrmult = mapiter.getSmoothWaterColorMultiplier();
-                        }
+                    if(ss.do_biome_shading) {
+                        clrmult = mapiter.getSmoothWaterColorMultiplier();
                     }
                     break;
                 case COLORMOD_BIRCHTONED:
@@ -2253,12 +2230,7 @@ public class TexturePack {
         return imgs[IMG_GRASSCOLOR].argb[BiomeMap.FOREST.biomeLookup()];
     }
     public int getTrivialWaterMultiplier() {
-        if(imgs[IMG_WATERCOLORX] != null) {
-            return imgs[IMG_WATERCOLORX].argb[BiomeMap.FOREST.biomeLookup()];
-        }
-        else {
-            return 0xFFFFFF;
-        }
+        return BiomeMap.FOREST.getWaterColorMult();
     }
     public int getCustomBlockMultiplier(DynmapBlockState blk) {
         Integer idx = this.blockColoring.getBlkStateValue(blk);
@@ -2497,7 +2469,7 @@ public class TexturePack {
                         break;
                     case COLORMOD_WATERTONED:
                     case COLORMOD_WATERTONED270:
-                        mult = getBiomeTonedColor(imgs[IMG_WATERCOLORX], -1, mapiter.getBiome(), blk);
+                        mult = mapiter.getBiome().getWaterColorMult();
                         break;
                     case COLORMOD_PINETONED:
                         mult = getBiomeTonedColor(imgs[IMG_PINECOLOR], colorMultPine, mapiter.getBiome(), blk);

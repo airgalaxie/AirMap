@@ -7,6 +7,7 @@ import org.dynmap.MapType;
 import org.dynmap.utils.BufferInputStream;
 import org.dynmap.utils.BufferOutputStream;
 import org.dynmap.utils.ImageIOManager;
+import org.dynmap.utils.PngTileEncoder;
 
 /**
  * Abstract class for instance of a stored map tile
@@ -66,7 +67,10 @@ public abstract class MapStorageTile {
      * @return true if write succeeded
      */
     public boolean write(long hash, BufferedImage image, long timestamp) {
-        BufferOutputStream bos = ImageIOManager.imageIOEncode(image, map.getImageFormat());
+        MapType.ImageFormat format = map.getImageFormat();
+        BufferOutputStream bos = format == MapType.ImageFormat.FORMAT_PNG
+                ? PngTileEncoder.encode(image)
+                : ImageIOManager.imageIOEncode(image, format);
         if (bos != null) {
             return write(hash, bos, timestamp);
         }

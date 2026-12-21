@@ -15,6 +15,12 @@ public class BufferOutputStream extends OutputStream {
         buf = new byte[CHUNK_SIZE];
     }
     
+    /** Take ownership of an already encoded image. */
+    BufferOutputStream(byte[] image) {
+        buf = image;
+        len = image.length;
+    }
+
     public void reset() {
         len = 0;
     }

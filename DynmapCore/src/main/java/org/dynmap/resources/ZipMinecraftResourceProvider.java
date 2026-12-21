@@ -50,11 +50,18 @@ public final class ZipMinecraftResourceProvider implements MinecraftResourceProv
     public InputStream open(String resourceId) throws IOException {
         String[] parts = resourceId.split(":", 2);
         if (parts.length != 2 || !safe(parts[0]) || !safe(parts[1])) throw new IOException("Invalid Minecraft resource id " + resourceId);
+        InputStream stream = openEntry("assets/" + parts[0] + "/" + parts[1]);
+        if (stream == null) stream = openEntry("data/" + parts[0] + "/" + parts[1]);
+        if (stream == null) throw new IOException("Missing Minecraft resource " + resourceId + " in " + archive);
+        return stream;
+    }
+
+    private InputStream openEntry(String name) throws IOException {
         ZipFile zip = new ZipFile(archive.toFile());
-        ZipEntry entry = zip.getEntry("assets/" + parts[0] + "/" + parts[1]);
+        ZipEntry entry = zip.getEntry(name);
         if (entry == null || entry.isDirectory()) {
             zip.close();
-            throw new IOException("Missing Minecraft resource " + resourceId + " in " + archive);
+            return null;
         }
         return new FilterInputStream(zip.getInputStream(entry)) {
             @Override public void close() throws IOException {

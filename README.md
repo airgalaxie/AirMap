@@ -22,7 +22,7 @@ and a Leaflet web client.
 | --- | --- |
 | [Architecture](doc/ARCHITECTURE.md) | Core, APIs, adapters and differences from Dynmap |
 | [Build](doc/BUILD.md) | Java, Gradle, version catalog and JARs |
-| [Configuration](doc/CONFIGURATION.md) | YAML, defaults and client download permission |
+| [Configuration](doc/CONFIGURATION.md) | YAML, [tile formats and native codecs](doc/CONFIGURATION.md#map-tile-formats), defaults and client download permission |
 | [Rendering](doc/RENDERING.md) | Models, textures, rotations and render cache |
 | [Performance](doc/PERFORMANCE.md) | Adaptive rendering, protection and profiles |
 | [Commands](doc/COMMANDS.md) | Commands, permissions and Dynmap compatibility |

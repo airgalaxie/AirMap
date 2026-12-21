@@ -218,6 +218,7 @@ final class MinecraftModelLoader {
         boolean[] occluding = new boolean[1];
             JsonObject model = resolveModel(applied.id);
             JsonArray elements = model.getAsJsonArray("elements");
+            boolean railRamp = isRailRampModel(applied.id);
             Map<String, String> vars = textureVariables(model);
             if (elements != null) for (JsonElement elementValue : elements) {
                 JsonObject element = elementValue.getAsJsonObject();
@@ -248,6 +249,19 @@ final class MinecraftModelLoader {
                     if (element.has("rotation")) patch = rotateElement(patch, element.getAsJsonObject("rotation"));
                     if (patch != null && (applied.x != 0 || applied.y != 0 || applied.z != 0))
                         patch = patches.getPatch(patch, -applied.x, applied.y, applied.z, textureIndex);
+                    if (patch != null && railRamp && shadeDirection == null) {
+                        // The 45-degree rail plate falls between the X/Y and Y/Z face buckets.
+                        // Keep its original top/bottom shade classification without changing
+                        // the geometry-derived step used for texture orientation and occlusion.
+                        BlockStep rampShade = SHADE_DIRECTIONS.get(faceEntry.getKey());
+                        if (rampShade != null) {
+                            patch = patches.getPatch(patch.x0, patch.y0, patch.z0,
+                                    patch.xu, patch.yu, patch.zu, patch.xv, patch.yv, patch.zv,
+                                    patch.umin, patch.umax, patch.vmin, patch.vmax, patch.sidevis,
+                                    patch.textureindex, patch.vminatumax, patch.vmaxatumax,
+                                    patch.shade, rampShade);
+                        }
+                    }
                     if (patch != null) {
                         result.add(patch);
                         // Coverage is additive: a transparent overlay cannot remove an already
@@ -258,6 +272,12 @@ final class MinecraftModelLoader {
             }
             installModelLayer(state, applied, result, textures, occluding);
         return new ModelGeometry(result.toArray(PatchDefinition[]::new), opaqueCubeFaces, occluding[0]);
+    }
+
+    /** Raised rail models are 45-degree plates whose geometric face bucket is ambiguous. */
+    private static boolean isRailRampModel(String id) {
+        return id != null && id.contains("rail")
+                && (id.endsWith("_raised_ne") || id.endsWith("_raised_sw"));
     }
 
     /** Adds Minecraft's baked model-layer faces for special/block-entity models. */

@@ -12,6 +12,13 @@ For special models, the [contribution guide](../CONTRIBUTING.md#static-special-m
 describes the model-layer data contract and the tests that protect it. See
 [performance](PERFORMANCE.md) for render scheduling.
 
+## Map tile output
+
+The [map tile format](CONFIGURATION.md#map-tile-formats) controls how AirMap
+stores rendered map and zoom tiles. It does not change the Minecraft textures
+used by the renderer. See [codec selection](CONFIGURATION.md#verify-native-codec-selection)
+to check which native libraries are active on Paper or Fabric.
+
 ## Model rotation compatibility
 
 Patch X rotation follows the right-hand rule about +X: a positive 90-degree

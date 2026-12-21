@@ -1,10 +1,21 @@
 package org.dynmap.common;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
+
+import org.dynmap.resources.MinecraftResourceProvider;
 
 /* Generic biome mapping */
 public class BiomeMap {
@@ -13,7 +24,10 @@ public class BiomeMap {
     private static Map<String, BiomeMap> biome_by_rl = new HashMap<String, BiomeMap>(256);
     // Tracks registered IDs for O(1) uniqueness checks during initialization
     private static final HashSet<String> biome_ids = new HashSet<String>(256);
-    public static final BiomeMap NULL = new BiomeMap(-1, "NULL", 0.5, 0.5, 0xFFFFFF, 0, 0, null);
+    // Bootstrap fallback until applyMinecraftColors() replaces it from the vanilla biome JSON.
+    private static final int DEFAULT_WATER_COLOR = 0x3F76E4;
+
+    public static final BiomeMap NULL = new BiomeMap(-1, "NULL", 0.5, 0.5, DEFAULT_WATER_COLOR, 0, 0, null);
 
     public static final BiomeMap OCEAN = new BiomeMap(0, "OCEAN", "minecraft:ocean");
     public static final BiomeMap PLAINS = new BiomeMap(1, "PLAINS", 0.8, 0.4, "minecraft:plains");
@@ -21,7 +35,7 @@ public class BiomeMap {
     public static final BiomeMap EXTREME_HILLS = new BiomeMap(3, "EXTREME_HILLS", 0.2, 0.3, "minecraft:mountains");
     public static final BiomeMap FOREST = new BiomeMap(4, "FOREST", 0.7, 0.8, "minecraft:forest");
     public static final BiomeMap TAIGA = new BiomeMap(5, "TAIGA", 0.05, 0.8, "minecraft:taiga");
-    public static final BiomeMap SWAMPLAND = new BiomeMap(6, "SWAMPLAND", 0.8, 0.9, 0xE0FFAE, 0x2e282a, 0x902c52, "minecraft:swamp");
+    public static final BiomeMap SWAMPLAND = new BiomeMap(6, "SWAMPLAND", 0.8, 0.9, 0x617B64, 0x2e282a, 0x902c52, "minecraft:swamp");
     public static final BiomeMap RIVER = new BiomeMap(7, "RIVER", "minecraft:river");
     public static final BiomeMap HELL = new BiomeMap(8, "HELL", 2.0, 0.0, "minecraft:nether");
     public static final BiomeMap SKY = new BiomeMap(9, "SKY", "minecraft:the_end");
@@ -120,6 +134,7 @@ public class BiomeMap {
     private double tmp;
     private double rain;
     private int watercolormult;
+    private boolean waterColorSet;
     private int grassmult;
     private int foliagemult;
     private Optional<?> biomeObj = Optional.empty();
@@ -221,26 +236,26 @@ public class BiomeMap {
     }
     @SuppressWarnings("this-escape")
     public BiomeMap(int idx, String id) {
-        this(idx, id, 0.5, 0.5, 0xFFFFFF, 0, 0, null);
+        this(idx, id, 0.5, 0.5, DEFAULT_WATER_COLOR, 0, 0, null);
     }
     @SuppressWarnings("this-escape")
     public BiomeMap(int idx, String id, String rl) {
-        this(idx, id, 0.5, 0.5, 0xFFFFFF, 0, 0, rl);
+        this(idx, id, 0.5, 0.5, DEFAULT_WATER_COLOR, 0, 0, rl);
     }
     
     @SuppressWarnings("this-escape")
     public BiomeMap(int idx, String id, double tmp, double rain) {
-        this(idx, id, tmp, rain, 0xFFFFFF, 0, 0, null);
+        this(idx, id, tmp, rain, DEFAULT_WATER_COLOR, 0, 0, null);
     }
 
     @SuppressWarnings("this-escape")
     public BiomeMap(int idx, String id, double tmp, double rain, String rl) {
-        this(idx, id, tmp, rain, 0xFFFFFF, 0, 0, rl);
+        this(idx, id, tmp, rain, DEFAULT_WATER_COLOR, 0, 0, rl);
     }
 
     @SuppressWarnings("this-escape")
     public BiomeMap(String id, double tmp, double rain, String rl) {
-        this(NO_INDEX, id, tmp, rain, 0xFFFFFF, 0, 0, rl);	// No index
+        this(NO_INDEX, id, tmp, rain, DEFAULT_WATER_COLOR, 0, 0, rl);	// No index
     }
 
     private final int biomeLookup(int width) {
@@ -461,12 +476,69 @@ public class BiomeMap {
     public int getBiomeID() {
         return index - 1;   // Index of biome in MC biome table
     }
+    public String getResourceLocation() {
+        return resourcelocation;
+    }
     public static final BiomeMap[] values() {
         return biome_by_index;
     }
     public void setWaterColorMultiplier(int watercolormult) {
         this.watercolormult = watercolormult;
+        this.waterColorSet = true;
     }
+
+    /**
+     * Replaces the bootstrap colors of well-known biomes with the vanilla biome JSON
+     * shipped in the Minecraft client that AirMap already provisions. Values explicitly
+     * supplied by the running platform are kept.
+     */
+    public static void applyMinecraftColors(MinecraftResourceProvider provider) {
+        for (BiomeMap bm : biome_by_index) {
+            if (bm == null || bm == NULL || bm.isDefault()) continue;
+            String rl = bm.getResourceLocation();
+            if (rl == null || !rl.startsWith("minecraft:")) continue;
+            try (InputStream input = provider.open("minecraft:worldgen/biome/" + rl.substring("minecraft:".length()) + ".json")) {
+                if (input == null) continue;
+                JsonObject effects = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8))
+                        .getAsJsonObject().getAsJsonObject("effects");
+                if (effects == null) continue;
+                if (!bm.waterColorSet) {
+                    Integer color = parseColor(effects.get("water_color"));
+                    if (color != null) bm.setWaterColorMultiplier(color);
+                }
+                if (bm.grassColorOverride == -1) {
+                    Integer color = parseColor(effects.get("grass_color"));
+                    if (color != null) bm.setGrassColorOverride(color);
+                }
+                if (bm.foliageColorOverride == -1) {
+                    Integer color = parseColor(effects.get("foliage_color"));
+                    if (color != null) bm.setFoliageColorOverride(color);
+                }
+                if (bm.dryFoliageColorOverride == -1) {
+                    Integer color = parseColor(effects.get("dry_foliage_color"));
+                    if (color != null) bm.setDryFoliageColorOverride(color);
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // Legacy resource locations are absent from current vanilla data - keep bootstrap colors.
+            }
+        }
+    }
+
+    private static Integer parseColor(JsonElement element) {
+        if (element == null || element.isJsonNull() || !element.isJsonPrimitive()) return null;
+        JsonPrimitive primitive = element.getAsJsonPrimitive();
+        if (primitive.isNumber()) return primitive.getAsInt() & 0xFFFFFF;
+        String value = primitive.getAsString();
+        if (value.startsWith("#")) value = value.substring(1);
+        if (value.length() == 8) value = value.substring(2);
+        if (value.length() != 6) return null;
+        try {
+            return Integer.parseUnsignedInt(value, 16);
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
     public void setGrassColorMultiplier(int grassmult) {
         this.grassmult = encodeColorMult(grassmult);
     }

@@ -34,22 +34,10 @@ public class ImageIOManager {
     private static Object imageioLock = new Object();
     public static DynmapCore core;	// Injected during enableCore
     
-    private static boolean did_warning = false;
-    
-    private static ImageFormat validateFormat(ImageFormat fmt) {
-    	// If WEBP, see if supported
-    	if (fmt.getEncoding() == ImageEncoding.WEBP) {
-    		if (core.getCWEBPPath() == null) {	// No encoder?
-    			if (!did_warning) {
-    				Log.warning("Attempt to use WEBP support when not usable: using JPEG");
-    				did_warning = true;
-    			}
-				fmt = ImageFormat.FORMAT_JPG;	// Switch to JPEN
-    		}
-    	}
-    	return fmt;
+    public static boolean hasNativeWebP() {
+        return NativeWebP.INSTANCE != null;
     }
-    
+
     private static void doWEBPEncode(BufferedImage img, ImageFormat fmt, OutputStream out) throws IOException {
         BufferOutputStream bos = new BufferOutputStream();
         
@@ -108,8 +96,9 @@ public class ImageIOManager {
         File tmpfile2 = null;
         try {
             tmpfile = File.createTempFile("webpToPng", "webp");
-            //Files.write(buf.buffer(), tmpfile);
-            Files.write(tmpfile.toPath(), buf.buffer());
+            try (FileOutputStream stream = new FileOutputStream(tmpfile)) {
+                stream.write(buf.buffer(), 0, buf.length());
+            }
             // Run decoder to new temp file
             tmpfile2 = File.createTempFile("webpToPng", "png");
             String args[] = { core.getDWEBPPath(), tmpfile.getAbsolutePath(), "-o", tmpfile2.getAbsolutePath() };
@@ -151,11 +140,12 @@ public class ImageIOManager {
         }
     }
     private static BufferOutputStream imageIOEncodeUnsafe(BufferedImage img, ImageFormat fmt) {
-        BufferOutputStream bos = new BufferOutputStream();
         try {
+            if (fmt.getEncoding() == ImageEncoding.WEBP && hasNativeWebP()) {
+                return NativeWebP.INSTANCE.encode(img, fmt);
+            }
+            BufferOutputStream bos = new BufferOutputStream();
             ImageIO.setUseCache(false); /* Don't use file cache - too small to be worth it */
-
-            fmt = validateFormat(fmt);
 
             if(fmt.getEncoding() == ImageEncoding.JPG) {
                 WritableRaster raster = img.getRaster();
@@ -191,18 +181,19 @@ public class ImageIOManager {
                 rgbBuffer.flush();
             }
             else if (fmt.getEncoding() == ImageEncoding.WEBP) {
-            	doWEBPEncode(img, fmt, bos);
+                if (core == null || core.getCWEBPPath() == null) throw new IOException("No WebP encoder available");
+                doWEBPEncode(img, fmt, bos);
             }
             else {
                 if (!ImageIO.write(img, fmt.getFileExt(), bos)) { /* Write to byte array stream - prevent bogus I/O errors */
                     throw new IOException("No " + fmt.getFileExt().toUpperCase() + " encoder available");
                 }
             }
+            return bos;
         } catch (IOException iox) {
             Log.info("Error encoding image - " + iox.getMessage());
             return null;
         }
-        return bos;
     }
 
     public static BufferedImage imageIODecode(MapStorageTile.TileRead tr) throws IOException {
@@ -217,6 +208,8 @@ public class ImageIOManager {
     private static BufferedImage imageIODecodeUnsafe(MapStorageTile.TileRead tr) throws IOException {
         ImageIO.setUseCache(false); /* Don't use file cache - too small to be worth it */
         if (tr.format == ImageEncoding.WEBP) {
+            if (hasNativeWebP()) return NativeWebP.INSTANCE.decode(tr.image);
+            if (core == null || core.getDWEBPPath() == null) throw new IOException("No WebP decoder available");
             return doWEBPDecode(tr.image);
         }
         return ImageIO.read(tr.image);

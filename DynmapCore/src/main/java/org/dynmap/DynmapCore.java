@@ -42,6 +42,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 import org.dynmap.MapType.ImageEncoding;
+import org.dynmap.common.BiomeMap;
 import org.dynmap.common.DynmapCommandSender;
 import org.dynmap.common.DynmapListenerManager;
 import org.dynmap.common.DynmapListenerManager.EventType;
@@ -77,7 +78,7 @@ public class DynmapCore implements DynmapCommonAPI {
     private String minecraftResourceVersion;
     private boolean acceptMinecraftClientDownload;
 
-    /** Adds an optional platform/resource-pack layer above the Core-managed vanilla client. */
+    /** Supplies platform resources missing from the Core-managed vanilla client. */
     public synchronized void setMinecraftResourceProvider(MinecraftResourceProvider provider) {
         platformMinecraftResources = provider;
         minecraftResources = null;
@@ -103,7 +104,7 @@ public class DynmapCore implements DynmapCommonAPI {
                         acceptMinecraftClientDownload);
                 minecraftResources = platformMinecraftResources == null
                         ? vanilla
-                        : new LayeredMinecraftResourceProvider(platformMinecraftResources, vanilla);
+                        : new LayeredMinecraftResourceProvider(vanilla, platformMinecraftResources);
                 return minecraftResources;
             } catch (IOException exception) {
                 throw new IllegalStateException("Cannot provide Minecraft client resources", exception);
@@ -269,6 +270,10 @@ public class DynmapCore implements DynmapCommonAPI {
         biomenames = names;
     }
     
+    public boolean isWebPAvailable() {
+        return ImageIOManager.hasNativeWebP() || (cwebpPath != null && dwebpPath != null);
+    }
+
     public String getCWEBPPath() {
     	if ((cwebpPath == null) && (!did_cwebpPath_warn)) {
     		Log.severe("ERROR: trying to use WEBP without cwebp tool installed or cwebpPath set properly");
@@ -446,7 +451,8 @@ public class DynmapCore implements DynmapCommonAPI {
         // Resolve consent and required client resources before starting storage,
         // web, renderer, or map-manager initialization.
         try {
-            getMinecraftResourceProvider();
+            MinecraftResourceProvider resources = getMinecraftResourceProvider();
+            BiomeMap.applyMinecraftColors(resources);
         } catch (IllegalStateException exception) {
             if (exception.getCause() instanceof MinecraftClientResources.DownloadNotPermittedException) {
                 return false;
@@ -570,7 +576,7 @@ public class DynmapCore implements DynmapCommonAPI {
         /* Get default image format */
         def_image_format = configuration.getString("image-format", "png");
         MapType.ImageFormat fmt = MapType.ImageFormat.fromID(def_image_format);
-        if ((fmt == null) || ((fmt.enc == ImageEncoding.WEBP) && (cwebpPath == null))) {
+        if ((fmt == null) || (fmt.enc == ImageEncoding.WEBP && !isWebPAvailable())) {
             Log.severe("Invalid image-format: " + def_image_format);
             def_image_format = "png";
             fmt = MapType.ImageFormat.fromID(def_image_format);
@@ -618,7 +624,7 @@ public class DynmapCore implements DynmapCommonAPI {
         // Finalize block state
         DynmapBlockState.finalizeBlockStates();
         /* Load block models */
-        String webpTools = fmt.enc == ImageEncoding.WEBP
+        String webpTools = fmt.enc == ImageEncoding.WEBP && !ImageIOManager.hasNativeWebP()
                 ? " (cwebp=" + cwebpPath + ", dwebp=" + dwebpPath + ")"
                 : "";
         Log.info("Preparing Minecraft render resources from JSON models and PNG textures; default map output: "

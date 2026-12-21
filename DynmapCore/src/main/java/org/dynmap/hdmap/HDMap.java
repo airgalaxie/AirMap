@@ -109,7 +109,7 @@ public class HDMap extends MapType {
         else {
             imgformat = ImageFormat.fromID(imgfmtstring);
         }
-        if(imgformat == null) {
+        if (imgformat == null || (imgformat.getEncoding() == ImageEncoding.WEBP && !core.isWebPAvailable())) {
             Log.severe("HDMap '"+name+"' set invalid image-format: " + imgfmtstring);
             imgformat = ImageFormat.FORMAT_PNG;
         }
@@ -459,7 +459,7 @@ public class HDMap extends MapType {
                 newfmt = MapType.ImageFormat.fromID(core.getDefImageFormat());
             else
                 newfmt = MapType.ImageFormat.fromID(f);
-            if(newfmt != null) {
+            if (newfmt != null && (newfmt.getEncoding() != ImageEncoding.WEBP || core.isWebPAvailable())) {
                 imgformat = newfmt;
                 imgfmtstring = f;
                 return true;

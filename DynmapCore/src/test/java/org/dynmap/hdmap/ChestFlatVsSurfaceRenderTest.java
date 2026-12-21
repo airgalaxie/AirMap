@@ -255,9 +255,8 @@ class ChestFlatVsSurfaceRenderTest {
                     .setStateName("copper_golem_pose=standing,facing=north").build();
         }
 
-        HDBlockStateTextureMap.initializeTable();
-        TexturePack.resetFiles();
-        HDBlockModels.models_by_id_data = new HDBlockModel[DynmapBlockState.getGlobalIndexMax() + 1];
+        // Discard scaled models cached by earlier renders before loading this fixture.
+        HDBlockModels.resetModels();
         new MinecraftModelLoader(core.getMinecraftResourceProvider(), HDBlockModels.getPatchDefinitionFactory()).load();
 
         sun.misc.Unsafe unsafe = unsafe();

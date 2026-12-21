@@ -11,7 +11,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import org.dynmap.resources.MinecraftResourceProvider;
 
-/** Exposes mod resources above the Core-managed vanilla Minecraft client. */
+/** Supplies mod resources missing from the Core-managed vanilla Minecraft client. */
 final class FabricMinecraftResources implements MinecraftResourceProvider {
     private final List<ModContainer> containers;
     FabricMinecraftResources() {

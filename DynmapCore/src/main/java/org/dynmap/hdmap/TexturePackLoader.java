@@ -19,6 +19,7 @@ import org.dynmap.common.DynmapServerInterface;
 public class TexturePackLoader {
     private ZipFile zf;
     private File tpdir;
+    private final boolean customPack;
     private final DynmapServerInterface dsi;
     private final DynmapCore core;
     private static final String RESOURCEPATH = "texturepacks/standard";
@@ -31,6 +32,7 @@ public class TexturePackLoader {
     
     public TexturePackLoader(File tp, DynmapCore core) {        
         this.core = core;
+        customPack = !"standard".equals(tp.getName()) && !"minecraft".equals(tp.getName());
         if (tp.isFile() && tp.canRead()) {
             try {
                 zf = new ZipFile(tp);
@@ -60,32 +62,27 @@ public class TexturePackLoader {
     }
     
     public InputStream openModTPResource(String rname, String modname) {
-        // Minecraft resources first (never before Minecraft).
+        // Only a selected custom pack can replace client textures, never model or blockstate JSON.
         InputStream is = null;
         if (rname.startsWith("assets/")) {
             String[] parts = rname.substring(7).split("/", 2);
-            if (parts.length == 2) try { is = core.getMinecraftResourceProvider().open(parts[0] + ":" + parts[1]); } catch (IOException ignored) { }
-        }
-        if (is != null) {
-            return new BufferedInputStream(is);
-        }
-        try {
-            if (zf != null) {
-                ZipEntry ze = zf.getEntry(rname);
-                if ((ze != null) && (!ze.isDirectory())) {
-                    return new BufferedInputStream(zf.getInputStream(ze));
+            if (parts.length == 2) {
+                if (customPack && parts[1].startsWith("textures/") && parts[1].endsWith(".png")) {
+                    is = openPackEntry(rname);
+                    if (is != null) return is;
+                }
+                try {
+                    is = core.getMinecraftResourceProvider().open(parts[0] + ":" + parts[1]);
+                    if (is != null) return new BufferedInputStream(is);
+                } catch (IOException ignored) {
+                    // Missing client asset. Continue with pack and mod fallbacks.
                 }
             }
-            else if (tpdir != null) {
-                File f = new File(tpdir, rname);
-                if (f.isFile() && f.canRead()) {
-                    return new BufferedInputStream(new FileInputStream(f));
-                }
-            }
-        } catch (IOException iox) {
         }
+        is = openPackEntry(rname);
+        if (is != null) return is;
         // Fall through - load as resource from mod, if possible, or from jar
-        if (is == null) is = dsi.openResource(modname, rname);
+        is = dsi.openResource(modname, rname);
         if (is != null) { 
             return new BufferedInputStream(is);
         }
@@ -132,6 +129,25 @@ public class TexturePackLoader {
         
         return (is != null) ? new BufferedInputStream(is) : null;
     }
+    private InputStream openPackEntry(String rname) {
+        try {
+            if (zf != null) {
+                ZipEntry ze = zf.getEntry(rname);
+                if ((ze != null) && (!ze.isDirectory())) {
+                    return new BufferedInputStream(zf.getInputStream(ze));
+                }
+            }
+            else if (tpdir != null) {
+                File f = new File(tpdir, rname);
+                if (f.isFile() && f.canRead()) {
+                    return new BufferedInputStream(new FileInputStream(f));
+                }
+            }
+        } catch (IOException iox) {
+        }
+        return null;
+    }
+
     public void close() {
         if(zf != null) {
             try { zf.close(); } catch (IOException iox) {}
