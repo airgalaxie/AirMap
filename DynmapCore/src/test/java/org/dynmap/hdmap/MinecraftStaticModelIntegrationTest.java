@@ -53,6 +53,17 @@ class MinecraftStaticModelIntegrationTest {
                 "attached=false,thickness=tip,vertical_direction=down", false);
         DynmapBlockState icicleUp = variant(icicleDown, 1,
                 "attached=false,thickness=tip,vertical_direction=up");
+        DynmapBlockState[] standing = new DynmapBlockState[16];
+        DynmapBlockState[] hanging = new DynmapBlockState[16];
+        DynmapBlockState[] attached = new DynmapBlockState[16];
+        for (int i = 0; i < 16; i++) {
+            String rotation = "rotation=" + i + ",waterlogged=false";
+            standing[i] = i == 0 ? state("minecraft:pale_oak_sign", rotation, false)
+                    : variant(standing[0], i, rotation);
+            hanging[i] = i == 0 ? state("minecraft:pale_oak_hanging_sign", "attached=false," + rotation, false)
+                    : variant(hanging[0], i, "attached=false," + rotation);
+            attached[i] = variant(hanging[0], 16 + i, "attached=true," + rotation);
+        }
 
         HDBlockStateTextureMap.initializeTable();
         TexturePack.resetFiles();
@@ -105,6 +116,34 @@ class MinecraftStaticModelIntegrationTest {
                 "upward icicle keeps the complete model");
         assertEquals(1.0 - meanY(patches(icicleDown)), meanY(patches(icicleUp)), 1.0e-9,
                 "blockstate z=180 reflects the downward icicle around the block center");
+        for (int i = 0; i < 16; i++) {
+            double angle = Math.toRadians(22.5 * i);
+            // Vanilla board end faces and free chain centres, in model units from the block centre.
+            assertSignPair(standing[i], angle, 8, 13 + 1.0 / 3);
+            assertSignPair(hanging[i], angle, 7, 5);
+            assertSignPair(hanging[i], angle, 5, 13);
+            assertSignPair(attached[i], angle, 7, 5);
+        }
+    }
+
+    private static void assertSignPair(DynmapBlockState state, double angle, double radius, double height) {
+        for (int side : new int[] {-1, 1}) {
+            double x = 8 + side * radius * Math.cos(angle);
+            double z = 8 + side * radius * Math.sin(angle);
+            boolean found = false;
+            for (var face : patches(state)) {
+                double u = (face.umin + face.umax) / 2;
+                double v = (face.vmin + face.vmax) / 2;
+                // Vanilla templates round coordinates and use a 0.0001 degree offset at rotation 0.
+                if (Math.abs(16 * (face.x0 + face.u.x * u + face.v.x * v) - x) < 1e-4
+                        && Math.abs(16 * (face.y0 + face.u.y * u + face.v.y * v) - height) < 1e-4
+                        && Math.abs(16 * (face.z0 + face.u.z * u + face.v.z * v) - z) < 1e-4) {
+                    found = true;
+                    break;
+                }
+            }
+            assertTrue(found, state + " missing face centre at " + x + ", " + height + ", " + z);
+        }
     }
 
     private static DynmapBlockState state(String name, String properties, boolean opaque) {

@@ -219,6 +219,7 @@ final class MinecraftModelLoader {
             JsonObject model = resolveModel(applied.id);
             JsonArray elements = model.getAsJsonArray("elements");
             boolean railRamp = isRailRampModel(applied.id);
+            boolean signTemplate = isRotatedSignTemplate(model);
             Map<String, String> vars = textureVariables(model);
             if (elements != null) for (JsonElement elementValue : elements) {
                 JsonObject element = elementValue.getAsJsonObject();
@@ -246,7 +247,7 @@ final class MinecraftModelLoader {
                     PatchDefinition patch = patches.getModelFace(
                             from, to, side, uv, sideRotation, shade, shadeDirection, textureIndex);
                     if (patch == null) continue;
-                    if (element.has("rotation")) patch = rotateElement(patch, element.getAsJsonObject("rotation"));
+                    if (element.has("rotation")) patch = rotateElement(patch, element.getAsJsonObject("rotation"), signTemplate);
                     if (patch != null && (applied.x != 0 || applied.y != 0 || applied.z != 0))
                         patch = patches.getPatch(patch, -applied.x, applied.y, applied.z, textureIndex);
                     if (patch != null && railRamp && shadeDirection == null) {
@@ -577,13 +578,23 @@ final class MinecraftModelLoader {
         return result;
     }
 
-    private PatchDefinition rotateElement(PatchDefinition patch, JsonObject rotation) {
+    private static boolean isRotatedSignTemplate(JsonObject model) {
+        if (!model.has("parent")) return false;
+        String parent = model.get("parent").getAsString();
+        return parent.startsWith("minecraft:block/template_sign_rot_")
+                || parent.startsWith("minecraft:block/template_hanging_sign_rot_")
+                || parent.startsWith("minecraft:block/template_attached_hanging_sign_rot_");
+    }
+
+    private PatchDefinition rotateElement(PatchDefinition patch, JsonObject rotation, boolean signTemplate) {
         double[] origin = vector(rotation, "origin", new double[] {8,8,8});
         Vector3D center = new Vector3D(origin[0]/16, origin[1]/16, origin[2]/16);
         double rx, ry, rz;
         if (rotation.has("axis")) {
             String axis = rotation.get("axis").getAsString(); double angle = rotation.get("angle").getAsDouble();
             rx = axis.equals("x") ? angle : 0; ry = axis.equals("y") ? angle : 0; rz = axis.equals("z") ? angle : 0;
+            // Vanilla sign elements rotate about +Y opposite to AirMap's blockstate Y convention.
+            if (signTemplate) ry = -ry;
         }
         else {
             rx = rotation.has("x") ? rotation.get("x").getAsDouble() : 0;
