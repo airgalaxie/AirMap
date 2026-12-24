@@ -1234,7 +1234,10 @@ public abstract class GenericMapChunkCache extends MapChunkCache {
 		if (nbt == null) return null;
 		String status = getStringIgnoreCase(nbt, "Status");
 		int version = orignbt.getInt("DataVersion");
-		boolean lit = nbt.getBoolean("isLightOn");
+		// Paper's Starlight v10 saves isLightOn=false with a version marker after writing light data.
+		boolean lit = nbt.getBoolean("isLightOn")
+				|| (nbt.contains("isLightOn", GenericNBTCompound.TAG_BYTE)
+						&& nbt.getInt("starlight.light_version") == 10);
 		boolean hasLitState = false;
 		if (status != null) {
 			String statusPath = getRegistryPath(status);

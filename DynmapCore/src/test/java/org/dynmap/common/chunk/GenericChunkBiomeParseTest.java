@@ -166,6 +166,25 @@ class GenericChunkBiomeParseTest {
     }
 
     @Test
+    void starlightRequiresSavedLightMarkerAndLitStatus() {
+        GenericMapChunkCache cache = cache();
+        byte[] sky = new byte[2048];
+        setNibble(sky, 3, 8, 5, 2);
+        FakeCompound section = new FakeCompound().put("Y", (byte) 4)
+                .put("block_states", blockStatePalette("minecraft:air"))
+                .put("biomes", biomePalette("minecraft:plains"))
+                .put("SkyLight", sky);
+        FakeCompound nbt = chunkNbt(section).put("isLightOn", false);
+        assertEquals(15, cache.parseChunkFromNBT(nbt).getBlockSkyLight(3, 72, 5));
+        nbt.put("starlight.light_version", 10);
+        assertEquals(2, cache.parseChunkFromNBT(nbt).getBlockSkyLight(3, 72, 5));
+        nbt.put("Status", "minecraft:features");
+        assertEquals(15, cache.parseChunkFromNBT(nbt).getBlockSkyLight(3, 72, 5));
+        FakeCompound missingFlag = chunkNbt(section).put("starlight.light_version", 10);
+        assertEquals(15, cache.parseChunkFromNBT(missingFlag).getBlockSkyLight(3, 72, 5));
+    }
+
+    @Test
     void singleBiomePaletteResolvesEverywhere() {
         GenericMapChunkCache cache = cache();
         FakeCompound section = new FakeCompound().put("Y", (byte) 4)

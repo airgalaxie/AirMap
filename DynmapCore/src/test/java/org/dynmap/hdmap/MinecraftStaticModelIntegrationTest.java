@@ -28,6 +28,8 @@ class MinecraftStaticModelIntegrationTest {
         DynmapBlockState stairsNorth = new DynmapBlockState.Builder().setBaseState(stairsEast).setStateIndex(1)
                 .setBlockName("minecraft:oak_stairs")
                 .setStateName("facing=north,half=bottom,shape=straight,waterlogged=false").build();
+        DynmapBlockState wetStairsWest = variant(stairsEast, 2,
+                "facing=west,half=bottom,shape=straight,waterlogged=true");
         DynmapBlockState fence = state("minecraft:oak_fence",
                 "east=true,north=false,south=true,waterlogged=false,west=false", false);
         DynmapBlockState chest = state("minecraft:chest", "facing=north,type=single,waterlogged=false", false);
@@ -61,6 +63,13 @@ class MinecraftStaticModelIntegrationTest {
         assertEquals(6, patches(heavyCore).length, "partial heavy-core model");
         assertTrue(patches(stairsEast).length > 6, "oriented stair model");
         assertTrue(patches(stairsNorth).length > 6, "rotated stair model");
+        // A 180° Y rotation must keep the waterlogged stair faces exactly on the half-block grid.
+        assertEquals(patches(stairsEast).length, patches(wetStairsWest).length);
+        for (var face : patches(wetStairsWest)) {
+            for (double coordinate : new double[] {face.x0, face.z0, face.xu, face.zu, face.xv, face.zv}) {
+                assertEquals(Math.rint(coordinate * 2) / 2, coordinate, 0.0);
+            }
+        }
         assertTrue(patches(fence).length > 6, "multipart fence model");
         assertEquals(18, patches(chest).length, "Minecraft chest model layer");
         assertEquals(0.0, minZ(patches(chest)), 1.0e-9,

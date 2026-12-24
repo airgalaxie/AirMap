@@ -24,6 +24,25 @@ class PatchDefinitionRotationConventionTest {
         assertEquals(ez, v.z, 1.0e-9);
     }
 
+    @Test
+    void halfTurnsAreExactOnEveryAxis() {
+        Vector3D x = rot(1, 2, 3, 180, 0, 0);
+        Vector3D y = rot(1, 2, 3, 0, -180, 0);
+        Vector3D z = rot(1, 2, 3, 0, 0, 180);
+        assertEquals(-2, x.y);
+        assertEquals(-3, x.z);
+        assertEquals(-1, y.x);
+        assertEquals(-3, y.z);
+        assertEquals(-1, z.x);
+        assertEquals(-2, z.y);
+    }
+
+    @Test
+    void nearRightAnglesKeepTheirOriginalPrecision() {
+        double angle = 90.00000000001;
+        assertEquals(Math.cos(Math.toRadians(angle)), rot(1, 0, 0, 0, angle, 0).x);
+    }
+
     /* ---- Z rotation (Mojang right-hand about +Z): x'=x cos - y sin, y'=x sin + y cos ---- */
     @Test
     void zPositive90RotatesPlusXToPlusY() {

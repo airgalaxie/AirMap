@@ -102,9 +102,21 @@ public class PatchDefinition implements RenderPatch {
     	if (rotorigin == null) rotorigin = offsetCenter;
     	/* Precompute trig once - reused for all three vector rotations */
     	double sinX = 0, cosX = 1, sinY = 0, cosY = 1, sinZ = 0, cosZ = 1;
-    	if (rotatex != 0) { double r = Math.toRadians(rotatex); sinX = Math.sin(r); cosX = Math.cos(r); }
-    	if (rotatey != 0) { double r = Math.toRadians(rotatey); sinY = Math.sin(r); cosY = Math.cos(r); }
-    	if (rotatez != 0) { double r = Math.toRadians(rotatez); sinZ = Math.sin(r); cosZ = Math.cos(r); }
+        if (rotatex != 0) {
+            double radians = Math.toRadians(rotatex);
+            sinX = exactQuarterTurn(rotatex, Math.sin(radians));
+            cosX = exactQuarterTurn(rotatex, Math.cos(radians));
+        }
+        if (rotatey != 0) {
+            double radians = Math.toRadians(rotatey);
+            sinY = exactQuarterTurn(rotatey, Math.sin(radians));
+            cosY = exactQuarterTurn(rotatey, Math.cos(radians));
+        }
+        if (rotatez != 0) {
+            double radians = Math.toRadians(rotatez);
+            sinZ = exactQuarterTurn(rotatez, Math.sin(radians));
+            cosZ = exactQuarterTurn(rotatez, Math.cos(radians));
+        }
         Vector3D vec = new Vector3D(orig.x0, orig.y0, orig.z0);
         rotatePrecomputed(vec, sinX, cosX, sinY, cosY, sinZ, cosZ, rotorigin); /* Rotate origin */
         x0 = vec.x; y0 = vec.y; z0 = vec.z;
@@ -129,25 +141,31 @@ public class PatchDefinition implements RenderPatch {
         update();
     }
 
+    // Only exact quarter turns have integral sine and cosine. Preserve arbitrary model angles.
+    private static double exactQuarterTurn(double degrees, double value) {
+        return degrees % 90.0 == 0.0 ? Math.rint(value) : value;
+    }
+
     private static void rotatePrecomputed(Vector3D vec,
             double sinX, double cosX, double sinY, double cosY, double sinZ, double cosZ,
             Vector3D origin) {
-    	if (sinX == 0 && sinY == 0 && sinZ == 0) return;
+        // Half turns also have zero sine, but their cosine is -1.
+        if (sinX == 0 && sinY == 0 && sinZ == 0 && cosX == 1 && cosY == 1 && cosZ == 1) return;
         vec.subtract(origin);
         /* Minecraft model X rotation: right-hand rule about +X (y' = y cos - z sin, z' = y sin + z cos) */
-        if (sinX != 0) {
+        if (sinX != 0 || cosX != 1) {
             double oy = vec.y, oz = vec.z;
             vec.y = oy * cosX - oz * sinX;
             vec.z = oy * sinX + oz * cosX;
         }
         /* Do Y rotation */
-        if (sinY != 0) {
+        if (sinY != 0 || cosY != 1) {
             double nval = vec.x * cosY - vec.z * sinY;
             vec.z = vec.x * sinY + vec.z * cosY;
             vec.x = nval;
         }
         /* Do Z rotation (Mojang right-hand rule about +Z: x' = x cos - y sin, y' = x sin + y cos) */
-        if (sinZ != 0) {
+        if (sinZ != 0 || cosZ != 1) {
             double ox = vec.x, oy = vec.y;
             vec.x = ox * cosZ - oy * sinZ;
             vec.y = ox * sinZ + oy * cosZ;
@@ -165,9 +183,21 @@ public class PatchDefinition implements RenderPatch {
     public static void rotateAround(Vector3D vec, double rotatex, double rotatey, double rotatez) {
         if (rotatex == 0 && rotatey == 0 && rotatez == 0) return;
         double sinX = 0, cosX = 1, sinY = 0, cosY = 1, sinZ = 0, cosZ = 1;
-        if (rotatex != 0) { double r = Math.toRadians(rotatex); sinX = Math.sin(r); cosX = Math.cos(r); }
-        if (rotatey != 0) { double r = Math.toRadians(rotatey); sinY = Math.sin(r); cosY = Math.cos(r); }
-        if (rotatez != 0) { double r = Math.toRadians(rotatez); sinZ = Math.sin(r); cosZ = Math.cos(r); }
+        if (rotatex != 0) {
+            double radians = Math.toRadians(rotatex);
+            sinX = exactQuarterTurn(rotatex, Math.sin(radians));
+            cosX = exactQuarterTurn(rotatex, Math.cos(radians));
+        }
+        if (rotatey != 0) {
+            double radians = Math.toRadians(rotatey);
+            sinY = exactQuarterTurn(rotatey, Math.sin(radians));
+            cosY = exactQuarterTurn(rotatey, Math.cos(radians));
+        }
+        if (rotatez != 0) {
+            double radians = Math.toRadians(rotatez);
+            sinZ = exactQuarterTurn(rotatez, Math.sin(radians));
+            cosZ = exactQuarterTurn(rotatez, Math.cos(radians));
+        }
         rotatePrecomputed(vec, sinX, cosX, sinY, cosY, sinZ, cosZ, new Vector3D());
     }
 

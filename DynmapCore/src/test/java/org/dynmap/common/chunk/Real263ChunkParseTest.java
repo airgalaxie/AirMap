@@ -225,18 +225,7 @@ class Real263ChunkParseTest {
         return null;
     }
 
-    @Test
-    void realChunkKeepsGrassUntintedStateAndResolvableBiomes() throws Exception {
-        Assumptions.assumeTrue(REGION != null && !REGION.isBlank(), "AIRMAP_REAL_REGION_FILE not set");
-        ByteBuffer buf = ByteBuffer.wrap(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(REGION)));
-        assertTrue(buf.capacity() > 8192, "region too small");
-
-        DynmapBlockState grassDefault = new DynmapBlockState.Builder().setBlockName("minecraft:grass_block")
-                .setStateName("snowy=false").setAttenuatesLight(15).build();
-        new DynmapBlockState.Builder().setBaseState(grassDefault).setStateIndex(1)
-                .setBlockName("minecraft:grass_block").setStateName("snowy=true")
-                .setAttenuatesLight(15).build();
-
+    private static GenericMapChunkCache createCache() throws Exception {
         GenericMapChunkCache cache = new GenericMapChunkCache(new GenericChunkCache(16, false)) {
             @Override public boolean isDoneLoading() { return true; }
             @Override public boolean isEmpty() { return false; }
@@ -265,6 +254,55 @@ class Real263ChunkParseTest {
             @Override public String getEnvironment() { return "normal"; }
             @Override public org.dynmap.utils.MapChunkCache getChunkCache(java.util.List<org.dynmap.DynmapChunk> chunks) { return null; }
         });
+        return cache;
+    }
+
+    @Test
+    void realStarlightChunksKeepStoredSkyLight() throws Exception {
+        String region = System.getenv("AIRMAP_STARLIGHT_REGION_FILE");
+        Assumptions.assumeTrue(region != null && !region.isBlank(), "AIRMAP_STARLIGHT_REGION_FILE not set");
+        GenericMapChunkCache cache = createCache();
+        int chunks = 0, samples = 0, mismatches = 0;
+        for (int slot = 0; slot < 1024; slot++) {
+            byte[] data = readRegionChunk(region, slot % 32, slot / 32);
+            if (data == null) continue;
+            MapCompound root = new MapCompound(readRoot(data));
+            if (!"minecraft:full".equals(getStringIgnoreCase(root.map, "Status"))
+                    || root.getInt("starlight.light_version") != 10 || !root.contains("isLightOn") || root.getBoolean("isLightOn")) continue;
+            GenericChunk chunk = cache.parseChunkFromNBT(root);
+            chunks++;
+            GenericNBTList sections = root.getList("sections", 10);
+            for (int j = 0; j < sections.size(); j++) {
+                GenericNBTCompound section = sections.getCompound(j);
+                byte[] sky = section.getByteArray("SkyLight");
+                int base = section.getByte("Y") * 16;
+                if (sky.length != 2048 || base < -64 || base >= 320) continue;
+                for (int i = 0; i < 4096; i++) {
+                    int stored = (sky[i / 2] >> ((i & 1) * 4)) & 15;
+                    int actual = chunk.getBlockSkyLight(i & 15, base + (i >> 8), (i >> 4) & 15);
+                    if (actual != stored) mismatches++;
+                    samples++;
+                }
+            }
+        }
+        assertTrue(samples > 0, "No stored Starlight skylight found");
+        System.out.printf("%d chunks, %d samples, %d mismatches%n", chunks, samples, mismatches);
+        org.junit.jupiter.api.Assertions.assertEquals(0, mismatches);
+    }
+
+    @Test
+    void realChunkKeepsGrassUntintedStateAndResolvableBiomes() throws Exception {
+        Assumptions.assumeTrue(REGION != null && !REGION.isBlank(), "AIRMAP_REAL_REGION_FILE not set");
+        ByteBuffer buf = ByteBuffer.wrap(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(REGION)));
+        assertTrue(buf.capacity() > 8192, "region too small");
+
+        DynmapBlockState grassDefault = new DynmapBlockState.Builder().setBlockName("minecraft:grass_block")
+                .setStateName("snowy=false").setAttenuatesLight(15).build();
+        new DynmapBlockState.Builder().setBaseState(grassDefault).setStateIndex(1)
+                .setBlockName("minecraft:grass_block").setStateName("snowy=true")
+                .setAttenuatesLight(15).build();
+
+        GenericMapChunkCache cache = createCache();
 
         Set<String> unresolvedBiomes = new HashSet<>();
         Map<String, Integer> resolvedBiomes = new HashMap<>();
