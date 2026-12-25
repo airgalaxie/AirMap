@@ -2,14 +2,14 @@
 # Fabric artifact version (JAR name + fabric.mod.json). The Minecraft version is not
 # part of this name: it is declared by minecraftRuntime in fabric.mod.json, so the
 # 26.x suffix marks a runtime range rather than a build target.
-airmap = "2.6.0"
+airmap = "2.6.1"
 # Version string of the standalone Paper adapter (JAR name + paper-plugin.yml)
-airmapPaper = "2.6.0-26.4.1"
+airmapPaper = "2.6.1-26.4.1"
 javaBuild = "27"
 javaTarget = "25"
 shadow = "9.6.1"
-dynmap = "3.9-SNAPSHOT" # Runtime compatibility and resource version
-dynmapArtifact = "3.9.0-SNAPSHOT" # SemVer for Gradle artifacts and Fabric metadata
+dynmap = "3.10.0" # Runtime compatibility and resource version
+dynmapArtifact = "3.10.0" # SemVer for Gradle artifacts and Fabric metadata
 # Paper platform: central version definition for the adapter
 paper = "26.4.1.build.+"
 paperweightUserdev = "2.0.0-beta.+"
