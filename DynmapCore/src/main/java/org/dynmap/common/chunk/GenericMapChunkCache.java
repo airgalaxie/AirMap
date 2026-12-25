@@ -1099,14 +1099,13 @@ public abstract class GenericMapChunkCache extends MapChunkCache {
 	}
 
 	/**
-	 * Decode a paletted biome container into 64 palette indices in YZX order.
+	 * Decode a paletted biome container at its native resolution in YZX order.
 	 *
 	 * A section carries up to two containers since 26.4: "biomes" holds the
 	 * authoritative per-block data and "noise_biomes" the noise generator sample.
 	 * Their cell counts follow the encoding strategy Minecraft builds them with -
 	 * "biomes" uses four bits per axis (16x16x16, 4096 cells) and "noise_biomes"
-	 * two (4x4x4, 64 cells). Both shapes have to be understood here, and the full
-	 * resolution container is sampled down to the 4x4x4 grid the builder expects.
+	 * two (4x4x4, 64 cells).
 	 *
 	 * The on-disk format carries no bit width, so it is derived from the palette
 	 * size: both strategies only use linear configurations up to four bits, and
@@ -1115,16 +1114,19 @@ public abstract class GenericMapChunkCache extends MapChunkCache {
 	 * array, which is unambiguous because the two shapes never need the same
 	 * number of longs for the same width.
 	 *
-	 * Returns null if the container cannot be decoded, so the caller can try the
+	 * Returns false if the container cannot be decoded, so the caller can try the
 	 * other container or report it.
 	 */
-	private static int[] decodeBiomeIndices(GenericNBTCompound container, int paletteSize, int cx, int cz) {
-		if (paletteSize <= 0) return null;
+	private static boolean decodeBiomes(GenericChunkSection.Builder builder, GenericNBTCompound container,
+			GenericNBTList names, int cx, int cz) {
+		int paletteSize = names.size();
+		if (paletteSize <= 0) return false;
 		int bits = Integer.SIZE - Integer.numberOfLeadingZeros(paletteSize - 1);
 		long[] data = container.getLongArray("data");
 		if ((bits == 0) || (data.length == 0)) {
 			// Single entry palette: Minecraft omits the data array entirely
-			return new int[BIOME_CELLS];
+			builder.singleBiome(BiomeMap.byBiomeResourceLocation(names.getString(0)));
+			return true;
 		}
 		int count;
 		if (storageLength(bits, BIOME_CELLS) == data.length) {
@@ -1136,7 +1138,7 @@ public abstract class GenericMapChunkCache extends MapChunkCache {
 		else {
 			Log.severe(String.format("Biome container of chunk (%d,%d) has unknown layout: %d longs, %d bit palette",
 					cx, cz, data.length, bits));
-			return null;
+			return false;
 		}
 
 		GenericBitStorage storage;
@@ -1145,22 +1147,23 @@ public abstract class GenericMapChunkCache extends MapChunkCache {
 		} catch (RuntimeException e) {
 			Log.severe(String.format("Biome container of chunk (%d,%d) is unreadable: %d longs, %d bit palette",
 					cx, cz, data.length, bits), e);
-			return null;
+			return false;
 		}
 
-		int[] indices = new int[BIOME_CELLS];
-		for (int y = 0; y < 4; y++) {
-			for (int z = 0; z < 4; z++) {
-				for (int x = 0; x < 4; x++) {
-					// A full resolution container stores one cell per block, so every axis is
-					// sampled four times further apart. Both offsets mirror the YZX layout of
-					// Strategy.getIndex, (y << 2 * bitsPerAxis) | (z << bitsPerAxis) | x.
-					int source = (count == BIOME_CELLS) ? ((y << 4) | (z << 2) | x) : ((y << 10) | (z << 6) | (x << 2));
-					indices[(y << 4) | (z << 2) | x] = storage.get(source);
-				}
+		BiomeMap[] palette = new BiomeMap[paletteSize];
+		for (int i = 0; i < paletteSize; i++) {
+			palette[i] = BiomeMap.byBiomeResourceLocation(names.getString(i));
+		}
+		if (count == BIOME_CELLS_FULL) {
+			builder.packedBiomes(storage, palette);
+		}
+		else {
+			for (int j = 0; j < BIOME_CELLS; j++) {
+				int b = storage.get(j);
+				builder.xyzBiome(j & 3, j >> 4, (j >> 2) & 3, palette[b >= 0 && b < paletteSize ? b : 0]);
 			}
 		}
-		return indices;
+		return true;
 	}
 
 	/**
@@ -1172,8 +1175,6 @@ public abstract class GenericMapChunkCache extends MapChunkCache {
 	 * caller can fall back to the legacy formats.
 	 */
 	private static boolean readSectionBiomes(GenericChunkSection.Builder sbld, GenericNBTCompound sec, int x, int z) {
-		int[] indices = null;
-		GenericNBTList bpalette = null;
 		for (String key : new String[] { "biomes", "noise_biomes" }) {
 			if (!sec.contains(key, GenericNBTCompound.TAG_COMPOUND)) {
 				continue;
@@ -1183,27 +1184,11 @@ public abstract class GenericMapChunkCache extends MapChunkCache {
 				continue;
 			}
 			GenericNBTList candidate = container.getList("palette", GenericNBTCompound.TAG_STRING);
-			int[] decoded = decodeBiomeIndices(container, candidate.size(), x, z);
-			if (decoded != null) {
-				indices = decoded;
-				bpalette = candidate;
-				break;
+			if (decodeBiomes(sbld, container, candidate, x, z)) {
+				return true;
 			}
 		}
-		if ((indices == null) || (bpalette == null)) {
-			return false;
-		}
-		int paletteSize = bpalette.size();
-		for (int j = 0; j < BIOME_CELLS; j++) {
-			int b = indices[j];
-			// An index outside the palette resolves to BiomeMap.NULL, which zeroes
-			// the grass color multiplier and shades the whole area flat grey.
-			if ((b < 0) || (b >= paletteSize)) {
-				b = 0;
-			}
-			sbld.xyzBiome(j & 0x3, (j & 0x30) >> 4, (j & 0xC) >> 2, BiomeMap.byBiomeResourceLocation(bpalette.getString(b)));
-		}
-		return true;
+		return false;
 	}
 
 	static DynmapBlockState getPaletteBlockState(GenericNBTCompound tc) {

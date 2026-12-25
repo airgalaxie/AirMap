@@ -69,6 +69,32 @@ public class GenericChunkSection {
 		public BiomeMap getBiome(int x, int y, int z);
 		public BiomeMap getBiome(GenericChunkPos pos);
 	}
+	// Keep Minecraft's packed per-block indices in section-local YZX order.
+	private static final class PackedBiomes implements BiomeAccess {
+		private final GenericBitStorage indices;
+		private final BiomeMap[] palette;
+
+		PackedBiomes(GenericBitStorage indices, BiomeMap[] palette) {
+			this.indices = indices;
+			this.palette = palette;
+		}
+
+		private BiomeMap at(int offset) {
+			int index = indices.get(offset);
+			return palette[index >= 0 && index < palette.length ? index : 0];
+		}
+
+		@Override
+		public BiomeMap getBiome(int x, int y, int z) {
+			return at(((y & 15) << 8) | ((z & 15) << 4) | (x & 15));
+		}
+
+		@Override
+		public BiomeMap getBiome(GenericChunkPos pos) {
+			return at(pos.soffset);
+		}
+	}
+
 	// For classic 2D biome map
 	private static class BiomeAccess2D implements BiomeAccess  {
 		private final BiomeMap biomes[];	// (16 * Z) + X
@@ -194,6 +220,7 @@ public class GenericChunkSection {
 		private DynmapBlockState bsaccum[];		// Use for incremental setting of 3D - YZX order
 		private short[] bsblks;					// Use for incremental setting of 3D palette - XZY order
 		private DynmapBlockState[] bspal;		// Palette for bsblks
+		private PackedBiomes packedBiomes;
 		private BiomeMap baaccumsingle;			// Use for single
 		private BiomeMap baaccum[];				// Use for incremental setting of 3D biome - YZX order or 2D biome (ZX order) length used to control which
 		private boolean empty;
@@ -205,6 +232,7 @@ public class GenericChunkSection {
 		public final void reset() {
 			bsaccumsing = DynmapBlockState.AIR;
 			bsaccum = null;
+			packedBiomes = null;
 			baaccumsingle = BiomeMap.NULL;
 			baaccum = null;
 			bsblks = null;
@@ -233,6 +261,10 @@ public class GenericChunkSection {
 			em = new LightingAccess3D(data);
 			return this;
 		}
+		void packedBiomes(GenericBitStorage indices, BiomeMap[] palette) {
+			packedBiomes = new PackedBiomes(indices, palette);
+		}
+
 		// Set bipme to single value
 		public Builder singleBiome(BiomeMap bio) {
 			baaccumsingle = bio;
@@ -373,7 +405,11 @@ public class GenericChunkSection {
 				}
 			}
 			BiomeAccess ba;
-			if (baaccum != null) {
+			if (packedBiomes != null) {
+				ba = packedBiomes;
+				packedBiomes = null;
+			}
+			else if (baaccum != null) {
 				if (baaccum.length == 64) {	// 3D?
 					ba = new BiomeAccess3D(baaccum);
 				}

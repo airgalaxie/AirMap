@@ -215,7 +215,7 @@ class GenericChunkBiomeParseTest {
     }
 
     @Test
-    void fullResolutionBiomeContainerIsSampledDownToFourByFourByFour() {
+    void fullResolutionBiomeContainerPreservesAlignedZLayers() {
         GenericMapChunkCache cache = cache();
         // A two entry palette needs one bit, so 4096 cells occupy exactly 64 longs.
         // Every fourth z layer gets the forest biome.
@@ -236,6 +236,36 @@ class GenericChunkBiomeParseTest {
         assertEquals(BiomeMap.FOREST, chunk.getBiome(0, 72, 4), "z layer 1 must sample to forest");
         assertEquals(BiomeMap.FOREST, chunk.getBiome(4, 72, 4), "z layer 1 must not depend on the x offset");
         assertEquals(BiomeMap.PLAINS, chunk.getBiome(12, 72, 0), "z layer 0 must not depend on the x offset");
+    }
+
+    @Test
+    void preservesEveryBlockAtNegativeCoordinatesAndResetsBetweenSections() {
+        long[] data = new long[128];
+        for (int i = 0; i < 4096; i++) {
+            int value = ((i & 15) + 2 * ((i >> 4) & 15) + (i >> 8)) % 3;
+            data[i / 32] |= (long) value << (2 * (i % 32));
+        }
+        data[127] |= 3L << 62; // Invalid final index must fall back to the first biome.
+        FakeCompound section = new FakeCompound().put("Y", (byte) -1)
+                .put("block_states", blockStatePalette("minecraft:stone"))
+                .put("biomes", biomePalette("minecraft:plains", "minecraft:forest", "minecraft:desert").put("data", data))
+                .put("noise_biomes", biomePalette("minecraft:forest"));
+        FakeCompound above = new FakeCompound().put("Y", (byte) 0)
+                .put("block_states", blockStatePalette("minecraft:stone"))
+                .put("biomes", biomePalette("minecraft:desert"));
+        GenericChunk chunk = cache().parseChunkFromNBT(chunkNbt(section, above));
+        BiomeMap[] palette = {BiomeMap.PLAINS, BiomeMap.FOREST, BiomeMap.DESERT};
+        for (int y = -16; y < 0; y++) {
+            for (int z = -16; z < 0; z++) {
+                for (int x = -16; x < 0; x++) {
+                    int index = (x + 2 * z + y + 64) % 3;
+                    BiomeMap expected = x == -1 && y == -1 && z == -1 ? palette[0] : palette[index];
+                    assertEquals(expected, chunk.getBiome(x, y, z));
+                    assertEquals(expected, chunk.getBiome(new GenericChunkPos(x, y, z)));
+                }
+            }
+        }
+        assertEquals(BiomeMap.DESERT, chunk.getBiome(0, 0, 0));
     }
 
     @Test
