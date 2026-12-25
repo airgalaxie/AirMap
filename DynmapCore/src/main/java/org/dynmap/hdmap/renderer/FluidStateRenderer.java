@@ -94,19 +94,29 @@ public class FluidStateRenderer extends CustomRenderer {
         return amount / 9.0;
     }
     
-    private static String getKey(double h_1_1, double h_n1_1, double h_1_n1, double h_n1_n1) {
-        return Double.doubleToLongBits(h_1_1) + ":" + Double.doubleToLongBits(h_n1_1) + ":"
-                + Double.doubleToLongBits(h_1_n1) + ":" + Double.doubleToLongBits(h_n1_n1);
+    // Side bits follow CustomRenderer.addBox and the full-height fluid mesh cache.
+    private static final int WEST = 4, EAST = 8, NORTH = 16, SOUTH = 32;
+
+    // Vanilla FluidRenderer suppresses a lateral face fully covered by the stair itself.
+    // The full sides are independent of whether the stair occupies the top or bottom half.
+    private static int coveredStairSides(DynmapBlockState block) {
+        if (!block.isWaterlogged() || !block.blockName.startsWith("minecraft:")
+                || !block.blockName.endsWith("_stairs")) return 0;
+
+        boolean left = block.isStateMatch("shape", "inner_left");
+        boolean right = block.isStateMatch("shape", "inner_right");
+        if (!left && !right && !block.isStateMatch("shape", "straight")) return 0;
+
+        if (block.isStateMatch("facing", "north")) return NORTH | (left ? WEST : right ? EAST : 0);
+        if (block.isStateMatch("facing", "south")) return SOUTH | (left ? EAST : right ? WEST : 0);
+        if (block.isStateMatch("facing", "west")) return WEST | (left ? SOUTH : right ? NORTH : 0);
+        if (block.isStateMatch("facing", "east")) return EAST | (left ? NORTH : right ? SOUTH : 0);
+        return 0;
     }
 
-    // Get cached model
-    private static RenderPatch[] getCachedModel(double h_1_1, double h_n1_1, double h_1_n1, double h_n1_n1) {
-            return meshcache.get(getKey(h_1_1, h_n1_1, h_1_n1, h_n1_n1));
-    }
-    
-    // Put cached model
-    private static void putCachedModel(double h_1_1, double h_n1_1, double h_1_n1, double h_n1_n1, RenderPatch[] model) {
-            meshcache.put(getKey(h_1_1, h_n1_1, h_1_n1, h_n1_n1), model);
+    private static String getKey(double h_1_1, double h_n1_1, double h_1_n1, double h_n1_n1, int coveredSides) {
+        return Double.doubleToLongBits(h_1_1) + ":" + Double.doubleToLongBits(h_n1_1) + ":"
+                + Double.doubleToLongBits(h_1_n1) + ":" + Double.doubleToLongBits(h_n1_n1) + ":" + coveredSides;
     }
 
     // Get culled full model
@@ -132,21 +142,21 @@ public class FluidStateRenderer extends CustomRenderer {
     	}
         // Check minX side  - keep if not match
     	if (!bs_0_0_0.matchingBaseState(bs_n1_0_0)) {
-    		idx += 4;
+            idx |= WEST;
     	}
         // Check maxX side  - keep if not match
     	if (!bs_0_0_0.matchingBaseState(bs_1_0_0)) {
-    		idx += 8;
+            idx |= EAST;
     	}
         // Check minZ side  - keep if not match
     	if (!bs_0_0_0.matchingBaseState(bs_0_0_n1)) {
-    		idx += 16;
+            idx |= NORTH;
     	}
         // Check maxZ side  - keep if not match
     	if (!bs_0_0_0.matchingBaseState(bs_0_0_1)) {
-    		idx += 32;
+            idx |= SOUTH;
     	}
-            return fullculledcache.get(idx);
+        return fullculledcache.get(idx & ~coveredStairSides(ctx.getBlockType()));
     }
 
     private static double getHeight(DynmapBlockState fluid, DynmapBlockState block,
@@ -226,17 +236,19 @@ public class FluidStateRenderer extends CustomRenderer {
         bh_n1_1 -= 0.001;
         bh_n1_n1 -= 0.001;
     	// Do cached lookup of model
-    	RenderPatch[] mod = getCachedModel(bh_1_1, bh_n1_1, bh_1_n1, bh_n1_n1);
+        int coveredSides = coveredStairSides(ctx.getBlockType());
+        String key = getKey(bh_1_1, bh_n1_1, bh_1_n1, bh_n1_n1, coveredSides);
+        RenderPatch[] mod = meshcache.get(key);
     	// If not found, create model
     	if (mod == null) {
         	RenderPatchFactory rpf = ctx.getPatchFactory();
 			ArrayList<RenderPatch> list = new ArrayList<>();
 			list.add(bottom);	// All models have bottom patch
 			// Add side for each face
-			addSide(list, rpf, 0, 0, 0, 1, bh_n1_n1, bh_n1_1); // Xminus
-			addSide(list, rpf, 1, 1, 1, 0, bh_1_1, bh_1_n1); // Xplus
-			addSide(list, rpf, 1, 0, 0, 0, bh_1_n1, bh_n1_n1); // Zminus
-			addSide(list, rpf, 0, 1, 1, 1, bh_n1_1, bh_1_1); // Zplus
+            if ((coveredSides & WEST) == 0) addSide(list, rpf, 0, 0, 0, 1, bh_n1_n1, bh_n1_1);
+            if ((coveredSides & EAST) == 0) addSide(list, rpf, 1, 1, 1, 0, bh_1_1, bh_1_n1);
+            if ((coveredSides & NORTH) == 0) addSide(list, rpf, 1, 0, 0, 0, bh_1_n1, bh_n1_n1);
+            if ((coveredSides & SOUTH) == 0) addSide(list, rpf, 0, 1, 1, 1, bh_n1_1, bh_1_1);
 
 			double edge_xm = bh_n1_n1 + bh_n1_1;
 			double edge_xp = bh_1_n1 + bh_1_1;
@@ -257,7 +269,7 @@ public class FluidStateRenderer extends CustomRenderer {
 				addTop(list, rpf, 1, 0, 0, 0, bh_1_n1, bh_n1_n1, bh_1_1, bh_n1_1);
 			}
 			mod = list.toArray(new RenderPatch[0]);
-	    	putCachedModel(bh_1_1, bh_n1_1, bh_1_n1, bh_n1_n1, mod);
+            meshcache.put(key, mod);
 	    	
 	    	//Log.info(String.format("%d:%d:%d::bh_1_1=%d,bh_1_n1=%d,bh_n1_1=%d,bh_n1_n1=%d", ctx.getX(), ctx.getY(), ctx.getZ(), bh_1_1, bh_1_n1, bh_n1_1, bh_n1_n1));
 	    	//for (RenderPatch rp : list) {
