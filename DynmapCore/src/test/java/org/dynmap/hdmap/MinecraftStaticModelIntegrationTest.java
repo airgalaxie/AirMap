@@ -22,6 +22,12 @@ class MinecraftStaticModelIntegrationTest {
         core.setMinecraftVersion(MinecraftClientResources.configuredVersion());
 
         DynmapBlockState stone = state("minecraft:stone", "", true);
+        DynmapBlockState[] seamlessCubes = {
+                state("minecraft:ice", "", false), state("minecraft:frosted_ice", "age=0", false),
+                state("minecraft:brittle_ice", "age=3", false), state("minecraft:glass", "", false),
+                state("minecraft:tinted_glass", "", false), state("minecraft:red_stained_glass", "", false)
+        };
+        DynmapBlockState packedIce = state("minecraft:packed_ice", "", true);
         DynmapBlockState heavyCore = state("minecraft:heavy_core", "", false);
         DynmapBlockState stairsEast = state("minecraft:oak_stairs",
                 "facing=east,half=bottom,shape=straight,waterlogged=false", false);
@@ -70,6 +76,15 @@ class MinecraftStaticModelIntegrationTest {
         HDBlockModels.models_by_id_data = new HDBlockModel[DynmapBlockState.getGlobalIndexMax() + 1];
         new MinecraftModelLoader(core.getMinecraftResourceProvider(), HDBlockModels.getPatchDefinitionFactory()).load();
 
+        for (DynmapBlockState cube : seamlessCubes) {
+            int[] faces = HDBlockStateTextureMap.getByBlockState(cube).faces;
+            assertEquals(6, faces.length, cube.toString());
+            for (int face : faces) {
+                assertEquals(TexturePack.COLORMOD_CULL_SAME_BLOCK, face / TexturePack.COLORMOD_MULT_INTERNAL,
+                        cube.toString());
+            }
+        }
+        assertEquals(0, firstTexture(packedIce) / TexturePack.COLORMOD_MULT_INTERNAL);
         assertEquals(6, patches(stone).length, "full cube control model");
         assertEquals(6, patches(heavyCore).length, "partial heavy-core model");
         assertTrue(patches(stairsEast).length > 6, "oriented stair model");

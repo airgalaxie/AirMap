@@ -211,6 +211,14 @@ final class MinecraftModelLoader {
         TexturePack.registerMinecraftState(state, textures.stream().mapToInt(Integer::intValue).toArray(), transparency);
     }
 
+    private static boolean cullsSameBlock(String id) {
+        return switch (id) {
+            case "minecraft:ice", "minecraft:frosted_ice", "minecraft:brittle_ice",
+                    "minecraft:glass", "minecraft:tinted_glass" -> true;
+            default -> id.startsWith("minecraft:") && id.endsWith("_stained_glass");
+        };
+    }
+
     private ModelGeometry buildModel(DynmapBlockState state, AppliedModel applied,
             List<Integer> textures) throws IOException {
         List<PatchDefinition> result = new ArrayList<>();
@@ -238,6 +246,10 @@ final class MinecraftModelLoader {
                     int textureIndex = textures.size();
                     int tile = texture(texture);
                     tile = TexturePack.applyMinecraftTint(tile, state, integer(face, "tintindex", -1));
+                    if (fullCube && face.has("cullface") && faceEntry.getKey().equals(face.get("cullface").getAsString())
+                            && cullsSameBlock(state.blockName) && tile >= 0 && tile < TexturePack.COLORMOD_MULT_INTERNAL) {
+                        tile += TexturePack.COLORMOD_CULL_SAME_BLOCK * TexturePack.COLORMOD_MULT_INTERNAL;
+                    }
                     textures.add(tile);
                     double[] uv = face.has("uv") ? vector(face, "uv", null) : null;
                     int rotation = integer(face, "rotation", 0);

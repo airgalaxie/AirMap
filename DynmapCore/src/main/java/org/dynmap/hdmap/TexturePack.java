@@ -97,6 +97,7 @@ public class TexturePack {
     public static final int COLORMOD_MULTTONED_CLEARINSIDE = 21; // MULTTONED + CLEARINSIDE
     public static final int COLORMOD_FOLIAGEMULTTONED = 22; // FOLIAGETONED + colorMult or custColorMult
     static final int COLORMOD_DRY_FOLIAGE = 23;
+    static final int COLORMOD_CULL_SAME_BLOCK = 24;
     
     private static final int COLORMOD_MULT_FILE = 1000;
     public static final int COLORMOD_MULT_INTERNAL = 1000000;
@@ -1555,6 +1556,14 @@ public class TexturePack {
         if(textid < 0) {
             rslt.setTransparent();
             return;
+        }
+        // A ray may cross air or a transparent texel between hits. Check the actual face neighbor.
+        if (textid / COLORMOD_MULT_INTERNAL == COLORMOD_CULL_SAME_BLOCK) {
+            if (blk.matchingBaseState(mapiter.getBlockTypeAt(laststep.opposite()))) {
+                rslt.setTransparent();
+                return;
+            }
+            textid %= COLORMOD_MULT_INTERNAL;
         }
         boolean hasblockcoloring = ss.do_biome_shading && this.blockColoring.hasBlkStateValue(blk);
         // Test if we have no texture modifications
