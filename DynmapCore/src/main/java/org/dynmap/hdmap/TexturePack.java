@@ -1381,59 +1381,13 @@ public class TexturePack {
         if(res == nativeres) {
             System.arraycopy(src_argb, 0, dest_argb, 0, dest_argb.length);
         }
-        /* If we're scaling larger source pixels into smaller pixels, each destination pixel
-         * receives input from 1 or 2 source pixels on each axis
-         */
         else if(res > nativeres) {
-            int weights[] = new int[res];
-            int offsets[] = new int[res];
-            /* LCM of resolutions is used as length of line (res * nativeres)
-             * Each native block is (res) long, each scaled block is (nativeres) long
-             * Each scaled block overlaps 1 or 2 native blocks: starting with native block 'offsets[]' with
-             * 'weights[]' of its (res) width in the first, and the rest in the second
-             */
-            for(int v = 0, idx = 0; v < res*nativeres; v += nativeres, idx++) {
-                offsets[idx] = (v/res); /* Get index of the first native block we draw from */
-                if((v+nativeres-1)/res == offsets[idx]) {   /* If scaled block ends in same native block */
-                    weights[idx] = nativeres;
-                }
-                else {  /* Else, see how much is in first one */
-                    weights[idx] = (offsets[idx]*res + res) - v;
-                }
-            }
-            /* Now, use weights and indices to fill in scaled map */
-            for(int y = 0; y < res; y++) {
-                int ind_y = offsets[y];
-                int wgt_y = weights[y];
-                for(int x = 0; x < res; x++) {
-                    int ind_x = offsets[x];
-                    int wgt_x = weights[x];
-                    double accum_red = 0;
-                    double accum_green = 0;
-                    double accum_blue = 0;
-                    double accum_alpha = 0;
-                    for(int xx = 0; xx < 2; xx++) {
-                        int wx = (xx==0)?wgt_x:(nativeres-wgt_x);
-                        if(wx == 0) continue;
-                        for(int yy = 0; yy < 2; yy++) {
-                            int wy = (yy==0)?wgt_y:(nativeres-wgt_y);
-                            if(wy == 0) continue;
-                            /* Accumulate */
-                            c.setARGB(src_argb[(ind_y+yy)*nativeres + ind_x + xx]);
-                            int w = wx * wy;
-                            double a = (double)w * (double)c.getAlpha();
-                            accum_red += c.getRed() * a;
-                            accum_green += c.getGreen() * a;
-                            accum_blue += c.getBlue() * a;
-                            accum_alpha += a;
-                        }
-                    }
-                    double newalpha = accum_alpha;
-                    if(newalpha == 0.0) newalpha = 1.0;
-                    /* Generate weighted compnents into color */
-                    c.setRGBA((int)(accum_red / newalpha), (int)(accum_green / newalpha), 
-                              (int)(accum_blue / newalpha), (int)(accum_alpha / (nativeres*nativeres)));
-                    dest_argb[(y*res) + x] = c.getARGB();
+            // Minecraft TextureAtlas uses NEAREST. Sample at destination pixel centers.
+            for (int y = 0; y < res; y++) {
+                int sourceY = (2 * y + 1) * nativeres / (2 * res);
+                for (int x = 0; x < res; x++) {
+                    int sourceX = (2 * x + 1) * nativeres / (2 * res);
+                    dest_argb[y * res + x] = src_argb[sourceY * nativeres + sourceX];
                 }
             }
         }
@@ -1559,7 +1513,10 @@ public class TexturePack {
         }
         // A ray may cross air or a transparent texel between hits. Check the actual face neighbor.
         if (textid / COLORMOD_MULT_INTERNAL == COLORMOD_CULL_SAME_BLOCK) {
-            if (blk.matchingBaseState(mapiter.getBlockTypeAt(laststep.opposite()))) {
+            DynmapBlockState neighbor = mapiter.getBlockTypeAt(laststep.opposite());
+            if (blk.matchingBaseState(neighbor)
+                    || (MinecraftModelLoader.isFaceOccludingIce(blk.blockName)
+                    && MinecraftModelLoader.isFaceOccludingIce(neighbor.blockName))) {
                 rslt.setTransparent();
                 return;
             }

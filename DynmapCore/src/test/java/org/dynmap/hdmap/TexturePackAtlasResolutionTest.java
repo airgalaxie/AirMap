@@ -10,6 +10,14 @@ import org.junit.jupiter.api.Test;
 
 class TexturePackAtlasResolutionTest {
     @Test
+    void magnificationPreservesTexelColorsAndAlpha() {
+        int a = 0xffff0000, b = 0x8000ff00, c = 0x00000000, d = 0xff0000ff;
+        int[] pixels = new int[9];
+        TexturePack.scaleTerrainPNGSubImage(2, 3, new int[] {a, b, c, d}, pixels);
+        assertArrayEquals(new int[] {a, b, b, c, d, d, c, d, d}, pixels);
+    }
+
+    @Test
     void resamplingKeepsUvAddressedAtlasAtItsOwnResolution() throws Exception {
         HDBlockStateTextureMap.initializeTable();
         TexturePack source = allocate(TexturePack.class);

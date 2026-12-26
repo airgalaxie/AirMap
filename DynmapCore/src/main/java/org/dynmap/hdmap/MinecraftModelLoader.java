@@ -211,10 +211,17 @@ final class MinecraftModelLoader {
         TexturePack.registerMinecraftState(state, textures.stream().mapToInt(Integer::intValue).toArray(), transparency);
     }
 
-    private static boolean cullsSameBlock(String id) {
+    // Minecraft's face_occluding_ice_blocks tag.
+    static boolean isFaceOccludingIce(String id) {
         return switch (id) {
-            case "minecraft:ice", "minecraft:frosted_ice", "minecraft:brittle_ice",
-                    "minecraft:glass", "minecraft:tinted_glass" -> true;
+            case "minecraft:ice", "minecraft:frosted_ice", "minecraft:brittle_ice" -> true;
+            default -> false;
+        };
+    }
+
+    private static boolean cullsSameBlock(String id) {
+        return isFaceOccludingIce(id) || switch (id) {
+            case "minecraft:glass", "minecraft:tinted_glass" -> true;
             default -> id.startsWith("minecraft:") && id.endsWith("_stained_glass");
         };
     }
@@ -227,7 +234,6 @@ final class MinecraftModelLoader {
             JsonObject model = resolveModel(applied.id);
             JsonArray elements = model.getAsJsonArray("elements");
             boolean railRamp = isRailRampModel(applied.id);
-            boolean signTemplate = isRotatedSignTemplate(model);
             Map<String, String> vars = textureVariables(model);
             if (elements != null) for (JsonElement elementValue : elements) {
                 JsonObject element = elementValue.getAsJsonObject();
@@ -259,7 +265,7 @@ final class MinecraftModelLoader {
                     PatchDefinition patch = patches.getModelFace(
                             from, to, side, uv, sideRotation, shade, shadeDirection, textureIndex);
                     if (patch == null) continue;
-                    if (element.has("rotation")) patch = rotateElement(patch, element.getAsJsonObject("rotation"), signTemplate);
+                    if (element.has("rotation")) patch = rotateElement(patch, element.getAsJsonObject("rotation"));
                     if (patch != null && (applied.x != 0 || applied.y != 0 || applied.z != 0))
                         patch = patches.getPatch(patch, -applied.x, applied.y, applied.z, textureIndex);
                     if (patch != null && railRamp && shadeDirection == null) {
@@ -590,29 +596,21 @@ final class MinecraftModelLoader {
         return result;
     }
 
-    private static boolean isRotatedSignTemplate(JsonObject model) {
-        if (!model.has("parent")) return false;
-        String parent = model.get("parent").getAsString();
-        return parent.startsWith("minecraft:block/template_sign_rot_")
-                || parent.startsWith("minecraft:block/template_hanging_sign_rot_")
-                || parent.startsWith("minecraft:block/template_attached_hanging_sign_rot_");
-    }
-
-    private PatchDefinition rotateElement(PatchDefinition patch, JsonObject rotation, boolean signTemplate) {
+    private PatchDefinition rotateElement(PatchDefinition patch, JsonObject rotation) {
         double[] origin = vector(rotation, "origin", new double[] {8,8,8});
         Vector3D center = new Vector3D(origin[0]/16, origin[1]/16, origin[2]/16);
         double rx, ry, rz;
         if (rotation.has("axis")) {
             String axis = rotation.get("axis").getAsString(); double angle = rotation.get("angle").getAsDouble();
             rx = axis.equals("x") ? angle : 0; ry = axis.equals("y") ? angle : 0; rz = axis.equals("z") ? angle : 0;
-            // Vanilla sign elements rotate about +Y opposite to AirMap's blockstate Y convention.
-            if (signTemplate) ry = -ry;
         }
         else {
             rx = rotation.has("x") ? rotation.get("x").getAsDouble() : 0;
             ry = rotation.has("y") ? rotation.get("y").getAsDouble() : 0;
             rz = rotation.has("z") ? rotation.get("z").getAsDouble() : 0;
         }
+        // Minecraft element rotations use +Y; PatchDefinition uses the blockstate Y convention.
+        ry = -ry;
         if (rx == 0 && ry == 0 && rz == 0) return patch;
         /* Matrix4f.scale post-multiplies in vanilla: local-axis rescale is applied before the
          * rotation, both around the element origin. UV bounds remain unchanged. */

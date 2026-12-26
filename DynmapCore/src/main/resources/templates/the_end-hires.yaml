@@ -1,4 +1,4 @@
-version: 0.20
+version: 0.21
 #
 # Default template for "The End" environment worlds (deftemplatesuffix="hires")
 #  Uses the HDMap renderer with view from the SE with the "hires" resolution (16 pixels per block edge)
@@ -20,7 +20,7 @@ templates:
         name: flat
         title: "Flat"
         prefix: flat
-        perspective: iso_S_90_lowres
+        perspective: iso_S_90_hires
         shader: stdtexture
         lighting: brightnight
         mapzoomin: 1
