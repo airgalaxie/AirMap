@@ -116,7 +116,8 @@ public class DynmapCore implements DynmapCommonAPI {
     private static final String LEGACY_MAIN_CONFIGURATION_FILE = MAIN_CONFIGURATION_NAME + ".txt";
     private static final String MAIN_WEB_INDEX_FILE = "index.html";
     private static final String MAIN_WEB_INDEX_PATH = "web/" + MAIN_WEB_INDEX_FILE;
-    private static final Pattern SYSTEM_MODULE_DIRECTORY = Pattern.compile("system-[0-9a-f]{64}");
+    private static final Pattern SYSTEM_MODULE_DIRECTORY = Pattern.compile(
+            "system-(?:[0-9a-f]{64}|[0-9]+(?:\\.[0-9]+){2,3}-(?:[0-9a-f]{7,40}|unknown)(?:-dirty-[0-9a-f]{8})?)");
     private static final String WEB_SCRIPT_MIGRATION_MARKER = ".airmap-js-migrated";
     private static final String WEB_OVERRIDE_CSS = "css/override.css";
     private static final Set<String> LEGACY_WEB_FILES = Set.of("config.js", "version.js");

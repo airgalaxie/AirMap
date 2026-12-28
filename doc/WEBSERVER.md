@@ -9,8 +9,10 @@ such as Nginx or Apache.
 
 Serve `.js` as JavaScript, including when hosting under a URL prefix.
 On external servers and reverse proxies, revalidate `index.html` and
-`standalone/config.js`. Cache the content-versioned `js/system-<hash>/`
-URLs independently. See [web migration](WEB-MIGRATION.md) for upgrade and
+`standalone/config.js`. Cache each [versioned JS directory](WEB.md#module-architecture)
+independently. Allow dots and hyphens in directory names when configuring
+proxy routes. Keep the `?_=` query value in CSS cache keys because it carries
+the same build identifier. See [web migration](WEB-MIGRATION.md) for upgrade and
 customization instructions.
 
 ## External live-data URLs

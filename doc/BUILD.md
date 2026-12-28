@@ -29,6 +29,16 @@ an older JDK or Gradle release as a troubleshooting step unless a
 concrete, reproduced incompatibility requires it and the reason is
 documented.
 
+## Dynmap Community Edition versions
+
+The version catalog separates the upstream release tag from the artifact version.
+
+- `dynmap` identifies the [Dynmap Community Edition release](https://github.com/webbukkit/dynmap/releases/tag/ce-3.10.0)
+  used as the compatibility reference. The [version command](COMMANDS.md#version-information)
+  reports `ce-3.10.0`. The core and web client append the build number to this tag.
+- `dynmapArtifact` keeps the numeric version `3.10.0` for shared Gradle artifacts
+  such as `DynmapCore-3.10.0.jar`.
+
 ## JARs
 
 The shared core, API and helper modules are build-time components. The
@@ -43,6 +53,9 @@ AirMap-<version>+<rev>-fabric.jar
 unstaged, or untracked files append `-dirty` after the revision. The
 AirMap product version remains defined exclusively in
 `gradle/libs.versions.toml`.
+
+For AirMap 2.6.2, Fabric reports `2.6.2` and Paper reports `2.6.2-26.4.1`.
+Both adapters use `2.6.2` in the [web asset paths](WEB.md#module-architecture).
 
 The Paper plugin uses `airmapPaper`; the Fabric mod uses `airmap`. The two
 artifacts are built against their respective targets. Changes to a platform

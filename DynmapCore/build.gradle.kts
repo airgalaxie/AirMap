@@ -32,22 +32,30 @@ tasks.test {
 tasks {
     processResources {
         val webRoot = layout.projectDirectory.dir("src/main/resources/extracted/web")
-        val webAssets = MessageDigest.getInstance("SHA-256")
         val webInputs = webRoot.asFileTree.matching { include("js/**", "css/**", "index.html", "standalone/MySQL_*.php") }
         val dynmapVersion = libs.versions.dynmap.get()
-        val versionInputs = listOf(dynmapVersion, rootProject.ext.get("buildNumber"), rootProject.ext.get("airMapVersion"))
-        webAssets.update(versionInputs.joinToString("\u0000").toByteArray())
-        webInputs.files.sortedBy { it.relativeTo(webRoot.asFile).invariantSeparatorsPath }.forEach { file ->
-            val relativePath = file.relativeTo(webRoot.asFile).invariantSeparatorsPath
-            webAssets.update("\u0000$relativePath\u0000".toByteArray())
-            webAssets.update(MessageDigest.getInstance("SHA-256").digest(file.readBytes()))
+        val airMapVersion = rootProject.ext.get("airMapVersion").toString()
+        val buildNumber = rootProject.ext.get("buildNumber").toString()
+        val webVersion = "$airMapVersion-$buildNumber"
+        val webAssetId = if (buildNumber.endsWith("-dirty")) {
+            val webAssets = MessageDigest.getInstance("SHA-256")
+            val versionInputs = listOf(dynmapVersion, buildNumber, airMapVersion)
+            webAssets.update(versionInputs.joinToString("\u0000").toByteArray())
+            webInputs.files.sortedBy { it.relativeTo(webRoot.asFile).invariantSeparatorsPath }.forEach { file ->
+                val relativePath = file.relativeTo(webRoot.asFile).invariantSeparatorsPath
+                webAssets.update("\u0000$relativePath\u0000".toByteArray())
+                webAssets.update(MessageDigest.getInstance("SHA-256").digest(file.readBytes()))
+            }
+            val shortHash = webAssets.digest().take(4).joinToString("") { "%02x".format(it) }
+            "$webVersion-$shortHash"
+        } else {
+            webVersion
         }
-        val webAssetId = webAssets.digest().joinToString("") { "%02x".format(it) }
         inputs.files(webInputs)
 
         val resourceProperties = mapOf(
-            "buildnumber" to rootProject.ext.get("buildNumber").toString(),
-            "airmapversion" to rootProject.ext.get("airMapVersion").toString(),
+            "buildnumber" to buildNumber,
+            "airmapversion" to airMapVersion,
             "minecraftversion" to libs.versions.minecraft.get(),
             "minecraftcompatible" to libs.versions.minecraftRuntime.get(),
             "mariadbdriverversion" to libs.versions.mariadbJavaClient.get(),

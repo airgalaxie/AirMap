@@ -15,6 +15,15 @@ keeps these directories and skips the rename on subsequent starts.
 Restore any local client components you still use from the backup to
 `js/` after adapting them to the module interface below.
 
+On subsequent managed upgrades, AirMap recognizes both the former
+`js/system-<64 hexadecimal digits>/` directories and the new
+[clean and dirty build directories](WEB.md#module-architecture).
+It keeps the active directory and backs up retired files from matching
+directories containing a regular `main.js` under `web-backups/retired/js/`.
+Keep custom scripts outside these reserved directories. For manual deployments,
+publish the new directory before replacing `index.html` and update any proxy
+rules that require a 64-digit hash.
+
 Replaced HTML and retired system assets are saved under `web-backups/` in
 the AirMap data directory. When the backup location would be inside the web root,
 AirMap uses a sibling directory outside the web root. Move custom styles

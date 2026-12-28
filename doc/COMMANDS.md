@@ -7,6 +7,13 @@ documentation](https://github.com/webbukkit/dynmap/wiki) therefore
 currently applies to AirMap's shared command interface; it is Dynmap®
 documentation, not AirMap support documentation.
 
+## Version information
+
+`/airmap version` and `/dynmap version` show the AirMap version, build,
+revision and implementation versions. The line `Dynmap compatibility API ce-3.10.0`
+identifies the [Dynmap Community Edition release tag](BUILD.md#dynmap-community-edition-versions)
+configured for this build.
+
 ## AirMap runtime performance commands
 
 These commands are AirMap extensions implemented in the shared Core.

@@ -7,9 +7,20 @@ and native ECMAScript modules. The upstream implementation and license are
 bundled locally. The client uses browser APIs for DOM manipulation, events
 and requests. The web tree contains no jQuery runtime dependency.
 
-The managed `index.html` loads the entry point from `js/system-<hash>/`.
-Gradle fingerprints the module tree at build time, so relative module imports
-share the same versioned path. The entry point imports generated
+The managed `index.html` loads `main.js` and its relative imports from a
+directory named for the AirMap product version and Git revision.
+
+| Build | Example entry point |
+| --- | --- |
+| Clean | `js/system-2.6.2-e38e580/main.js` |
+| Dirty | `js/system-2.6.2-e38e580-dirty-86828bce/main.js` |
+
+For dirty builds, Gradle appends the first eight hexadecimal digits of a
+SHA-256 fingerprint of the version inputs, JavaScript, CSS, HTML entry point
+and standalone MySQL PHP scripts. This lets edits change the URL even when
+the Git revision stays the same. Both adapters share the same naming scheme.
+
+The entry point imports generated
 `standalone/config.js` for the live-data and storage URLs, then initializes the
 map and its configured components.
 

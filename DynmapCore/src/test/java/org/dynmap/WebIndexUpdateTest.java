@@ -29,7 +29,16 @@ class WebIndexUpdateTest {
         DynmapCore.installWebIndex(index, bundled, backups);
 
         String html = Files.readString(index);
-        var module = java.util.regex.Pattern.compile("js/system-[0-9a-f]{64}/main\\.js").matcher(html);
+        String core;
+        try (var input = getClass().getResourceAsStream("/core.yml")) {
+            core = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        var versions = java.util.regex.Pattern.compile("airmap-version: \"([^\"]+)\"\\s+airmap-build: \"([^\"]+)\"").matcher(core);
+        assertTrue(versions.find());
+        String build = versions.group(2);
+        String id = versions.group(1) + "-" + build;
+        var module = java.util.regex.Pattern.compile("js/system-" + java.util.regex.Pattern.quote(id)
+                + (build.endsWith("-dirty") ? "-[0-9a-f]{8}" : "") + "/main\\.js").matcher(html);
         assertTrue(module.find());
         String prefix = "/extracted/web/" + module.group().replace("main.js", "");
         assertTrue(getClass().getResource(prefix + "main.js") != null);
@@ -89,6 +98,30 @@ class WebIndexUpdateTest {
         assertEquals("custom component", Files.readString(custom));
         assertEquals("local CSS", Files.readString(override));
         assertEquals("live config", Files.readString(config));
+    }
+
+    @Test
+    void migratesHashAndVersionDirectoriesWithoutRetiringCustomScripts() throws IOException {
+        Path js = Files.createDirectories(root.resolve("web/js"));
+        Path backups = root.resolve("backups");
+        String release = "system-2.6.1-e38e580";
+        String dirty = release + "-dirty-8140a737";
+        String legacy = "system-" + "a".repeat(64);
+        String custom = release + "-custom";
+        for (String name : java.util.List.of(legacy, release, dirty, custom)) {
+            Files.writeString(Files.createDirectory(js.resolve(name)).resolve("main.js"), name);
+        }
+
+        DynmapCore.retireLegacyWebFiles(js.getParent(), backups, dirty);
+        assertEquals(dirty, Files.readString(js.resolve(dirty + "/main.js")));
+        DynmapCore.retireLegacyWebFiles(js.getParent(), backups, "system-2.6.2-a72bc91");
+        for (String name : java.util.List.of(legacy, release, dirty)) {
+            assertFalse(Files.exists(js.resolve(name)));
+            try (var saved = Files.list(backups.resolve("retired/js/" + name + "/main.js"))) {
+                assertEquals(name, Files.readString(saved.findFirst().orElseThrow()));
+            }
+        }
+        assertEquals(custom, Files.readString(js.resolve(custom + "/main.js")));
     }
 
     @Test
